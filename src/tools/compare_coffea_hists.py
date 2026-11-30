@@ -109,6 +109,7 @@ def compare_hist_objects(
     tags: List[str],
     regions: List[str],
     tolerance: float = 1e-4,
+    rebin: int = 1,
 ) -> List[Dict[str, Any]]:
     """Compare two histogram objects across all process/tag/region combinations."""
     import numpy as np
@@ -147,6 +148,13 @@ def compare_hist_objects(
 
                 vals_a = np.asarray(p_a.values())
                 vals_b = np.asarray(p_b.values())
+
+                # Compare in groups of `rebin` consecutive bins (e.g. the fit binning), so that
+                # events migrating between neighbouring fine bins (on-the-fly vs stored classifier
+                # outputs) do not fail the check; yields are unaffected.
+                if rebin > 1 and vals_a.shape == vals_b.shape and len(vals_a) % rebin == 0:
+                    vals_a = vals_a.reshape(-1, rebin).sum(axis=1)
+                    vals_b = vals_b.reshape(-1, rebin).sum(axis=1)
 
                 if vals_a.shape != vals_b.shape:
                     entry["status"] = "FAIL"
@@ -189,6 +197,7 @@ def run_comparison(
     tags: Optional[List[str]] = None,
     processes: Optional[List[str]] = None,
     tolerance: float = 1e-4,
+    rebin: int = 1,
 ) -> Tuple[bool, List[Dict[str, Any]], Dict[str, Any]]:
     """Loads coffea files and runs comparison across variables and categories."""
     try:
@@ -263,7 +272,7 @@ def run_comparison(
         h_a = hists_a[var]
         h_b = hists_b[var]
         var_res = compare_hist_objects(
-            h_a, h_b, var, processes, tags, regions, tolerance=tolerance
+            h_a, h_b, var, processes, tags, regions, tolerance=tolerance, rebin=rebin
         )
         all_results.extend(var_res)
 
@@ -538,6 +547,8 @@ def main():
     parser.add_argument("--processes", default=None, help="Comma-separated processes to compare (default: auto)")
     parser.add_argument("--tolerance", type=float, default=1e-4, help="Tolerance for allclose comparison")
     parser.add_argument("--strict", action="store_true", help="Exit with code 1 if FAIL")
+    parser.add_argument("--rebin", type=int, default=1,
+                        help="Compare sums of this many consecutive bins (e.g. the fit rebinning); default 1")
 
     args = parser.parse_args()
 
@@ -561,6 +572,7 @@ def main():
         tags=tags_list,
         processes=procs_list,
         tolerance=args.tolerance,
+        rebin=args.rebin,
     )
 
     txt_content = generate_text_report(overall_pass, results, meta, label_a=args.label_a, label_b=args.label_b)
