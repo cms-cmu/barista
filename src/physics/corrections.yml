@@ -717,30 +717,32 @@
     tag: 'Summer24Prompt26_RunBCD_V1'  # cloned from 2025 by JME
   jec:
     # No 2026 UParT-regression JERC exists yet (phys_jetmet/ExpJEC/json_files_Reg has nothing newer than
-    # Run3Summer24Prompt25, checked 2026-12-02), so the 2025 regression payload is used. The skim only uses
-    # calibrated jets to select events (picoAODs keep the NanoAOD branches), and keeping b-jets regressed
-    # keeps the skim no tighter than the analysis. Official 2026 JEC: JME/Run3-26Prompt-Summer24-NanoAODv15
-    # (Summer24Prompt26_V1, JRV1) -- switch once a 2026 regJet_jerc.json.gz appears.
-    file: 'src/data/JEC/json_files_Reg/Run3Summer24Prompt25/2026-07-16/regJet_jerc.json.gz'
+    # Run3Summer24Prompt25, checked 2026-12-02), and the 2025 one cannot be used: its DATA residuals are
+    # run-binned up to run 398903. So the official 2026 JEC (Summer24Prompt26_V1) is used, and b-tagged
+    # jets get the UParT regression factor with the plain AK4PFPuppi JEC on top (regression_jec_jet_type).
+    # On 2025 data that pt is >= the regression-JEC pt for every L-tagged jet (ratio 1.01-1.7), so the skim
+    # is only looser than an analysis using a regression JEC. Switch once a 2026 regJet_jerc.json.gz appears.
+    file: '/cvmfs/cms-griddata.cern.ch/cat/metadata/JME/Run3-26Prompt-Summer24-NanoAODv15/2026-07-15/jet_jerc.json.gz'
     jet_type: AK4PFPuppi
     regression_jet_type: AK4PFPuppiUParTRegressionPlusNeutrino
-    jec_campaign: Summer24Prompt25
-    jec_version: V3
-    jer_campaign: Summer24Prompt25
-    jer_version: JRV2
+    regression_jec_jet_type: AK4PFPuppi
+    jec_campaign: Summer24Prompt26
+    jec_version: V1
+    jer_campaign: Summer24Prompt26_RunBD  # MC only; era C (low PU) would be Summer24Prompt26_RunC
+    jer_version: JRV1
   jet_id: '/cvmfs/cms-griddata.cern.ch/cat/metadata/JME/Run3-26Prompt-Summer24-NanoAODv15/2026-07-15/jetid.json.gz'
-  jes_unc:  # PLACEHOLDER: 2025 names (MC only)
+  jes_unc:  # names from the 2026 JME jet_jerc.json.gz (MC only)
     - Regrouped_Absolute
-    - Regrouped_Absolute_2025
+    - Regrouped_Absolute_2026
     - Regrouped_FlavorQCD
     - Regrouped_EC2
-    - Regrouped_EC2_2025
+    - Regrouped_EC2_2026
     - Regrouped_HF
-    - Regrouped_HF_2025
+    - Regrouped_HF_2026
     - Regrouped_BBEC1
-    - Regrouped_BBEC1_2025
+    - Regrouped_BBEC1_2026
     - Regrouped_RelativeBal
-    - Regrouped_RelativeSample_2025
+    - Regrouped_RelativeSample_2026
   btag_algo: btagUParTAK4B
   btagSF: '/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run3-25Prompt-Summer24-NanoAODv15/2026-10-14/btagging.json.gz'  # no 2026 BTV payload yet; 2025's
   btagWP: # Summer24 UParTAK4 WPs, same as '2024'/'2025'

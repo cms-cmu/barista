@@ -498,12 +498,20 @@ def apply_jerc_corrections_regressed(
     ``regression_jet_type`` to ``corrections_metadata['jec']['regression_jet_type']``;
     when the latter is unset (Run 2, or an era without regression payloads) or
     *regression_mask* is ``None`` this reduces to :func:`apply_jerc_corrections_jsonpog`.
+
+    ``corrections_metadata['jec']['regression_jec_jet_type']`` (optional) names the
+    payload used to correct the regressed jets when it differs from
+    ``regression_jet_type``, which still selects the regression-factor branches. It
+    covers eras whose JERC file has no regression payload yet (2026 prompt: the
+    plain ``AK4PFPuppi`` JEC on the regressed raw pt, which on 2025 data is always
+    >= the regression-JEC pt, so selections only get looser).
     """
     jec_meta = corrections_metadata["jec"]
     if jet_type is None:
         jet_type = jec_meta.get("jet_type", "AK4PFchs")
     if regression_jet_type is None:
         regression_jet_type = jec_meta.get("regression_jet_type")
+    regression_jec_jet_type = jec_meta.get("regression_jec_jet_type") or regression_jet_type
 
     common = dict(
         corrections_metadata=corrections_metadata, isMC=isMC, dataset=dataset,
@@ -521,7 +529,7 @@ def apply_jerc_corrections_regressed(
     # so the event ends up carrying the unscaled raw pt.
     factor = regression_pt_factor(event[collection], regression_jet_type)
     regressed = apply_jerc_corrections_jsonpog(
-        event, jet_type=regression_jet_type, jet_corr_factor=factor, **common
+        event, jet_type=regression_jec_jet_type, jet_corr_factor=factor, **common
     )
     plain = apply_jerc_corrections_jsonpog(event, jet_type=jet_type, **common)
     logging.info(
