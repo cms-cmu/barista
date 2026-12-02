@@ -34,10 +34,19 @@ class FvTFitQuality:
 
     HISTS = ("pt4_sb", "pt1_sb", "fvt_sb", "t3_sb", "t4_sb", "t3_sr", "t4_sr")
 
-    def __init__(self, name: str = "FvT_fit_quality", source: str = "d3", source_floor: float = 1e-6):
+    def __init__(
+        self,
+        name: str = "FvT_fit_quality",
+        source: str = "d3",
+        source_floor: float = 1e-6,
+        t4_scale: float = 1.0,
+    ):
+        if t4_scale <= 0:
+            raise ValueError(f"t4_scale must be > 0, got {t4_scale}")
         self.name = name
         self.source = source
         self.source_floor = source_floor
+        self.t4_scale = float(t4_scale)
         self.bins = {
             "pt4_sb": np.linspace(20, 150, 27),    # 5 GeV bins
             "pt1_sb": np.linspace(40, 300, 27),    # 10 GeV bins
@@ -115,16 +124,24 @@ class FvTFitQuality:
         t4_idx = MultiClass.index("t4") if "t4" in MultiClass.labels else None
         t3_idx = MultiClass.index("t3") if "t3" in MultiClass.labels else None
 
+        def is_label(idx):
+            return (labels == idx) if idx is not None else torch.zeros(len(labels), dtype=torch.bool)
+
+        is_d4, is_d3, is_t4, is_t3 = is_label(d4_idx), is_label(d3_idx), is_label(t4_idx), is_label(t3_idx)
+
+        if self.t4_scale != 1.0 and t4_idx is not None:
+            probs = probs.clone()
+            probs[:, t4_idx] = probs[:, t4_idx] / self.t4_scale
+            probs = probs / probs.sum(dim=1, keepdim=True).clamp(min=1e-12)
+            if Input.weight in batch:
+                weights = weights.clone()
+                weights[is_t4] = weights[is_t4] / self.t4_scale
+
         zeros = torch.zeros(len(probs))
         pd4 = probs[:, d4_idx] if d4_idx is not None else zeros
         pd3 = probs[:, d3_idx] if d3_idx is not None else zeros
         pt4 = probs[:, t4_idx] if t4_idx is not None else zeros
         pt3 = probs[:, t3_idx] if t3_idx is not None else zeros
-
-        def is_label(idx):
-            return (labels == idx) if idx is not None else torch.zeros(len(labels), dtype=torch.bool)
-
-        is_d4, is_d3, is_t4, is_t3 = is_label(d4_idx), is_label(d3_idx), is_label(t4_idx), is_label(t3_idx)
 
         # True MC and Data yields
         self.sum_w_t4_true += float(weights[is_t4].sum())
