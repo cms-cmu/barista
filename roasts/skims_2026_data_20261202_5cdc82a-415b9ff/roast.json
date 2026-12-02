@@ -116,6 +116,13 @@
       "event": "publish",
       "host": "cmslpc",
       "ok": true
+    },
+    {
+      "ts": "2026-12-02 14:06:36",
+      "event": "clean",
+      "hosts": [
+        "cmslpc"
+      ]
     }
   ],
   "notes": "2026 data skims: ParkingHH0 + ParkingHH1 PromptReco-v1 (NanoAODv15), eras A, B, D. Era C is the dedicated low-PU run (no golden LS) and is not skimmed.\n\n### Results\n\n444,478,884 NanoAOD events processed, **24,495,408 saved** to picoAOD (248 files, 64.7 GB, `/store/user/jda102/XX4b/2026_data_skims/`). Every era's skim event count equals DBS ([event_counts.md](https://johnda.web.cern.ch/johnda/HH4b/prod/skims_2026_data_20261202_5cdc82a-415b9ff/output/skims_2026_data/checks/event_counts.md)); `missing: {}` everywhere.\n\n| era | dataset | events | saved |\n|---|---|--:|--:|\n| A0 / A1 | /ParkingHH0,1/Run2026A-PromptReco-v1 | 6,401,547 / 6,399,056 | 369,107 / 369,230 |\n| B0 / B1 | /ParkingHH0,1/Run2026B-PromptReco-v1 | 129,014,771 / 129,007,618 | 7,431,925 / 7,437,649 |\n| D0 / D1 | /ParkingHH0,1/Run2026D-PromptReco-v1 | 86,830,065 / 86,825,827 | 4,444,154 / 4,443,343 |\n\nGolden JSON `Cert_Collisions2026_401624_403937`: **25.794 /fb** (golden x DBS LS, brilcalc normtag_BRIL; 25.843 online; preliminary). Triggers: the 2024 pair (PFHT250_QuadPFJet25 / PFHT280_QuadPFJet30 PNet2BTagMean0p55), present and unprescaled in every 2026 era.\n\nJEC: no 2026 UParT-regression JERC exists yet (the 2025 one is run-binned and fails on 2026 runs), so the official Summer24Prompt26_V1 JEC is applied on top of the UParT regression factor (`jec.regression_jec_jet_type`). On 2025 data this gives b-jet pT >= the regression-JEC pT for every jet, so the skim is looser than the analysis selection. The picoAODs keep the raw NanoAOD branches.\n\n### Output datasets\n\n- [new_datasets.yml](https://johnda.web.cern.ch/johnda/HH4b/prod/skims_2026_data_20261202_5cdc82a-415b9ff/output/skims_2026_data/modified_datasets/new_datasets.yml): only the new picoAOD entries (`datasets: data: '2026': picoAOD: A0..D1`; 6 eras, 248 files). Merged into `coffea4bees/metadata/datasets/data.yml`.\n- [modified_datasets.yml](https://johnda.web.cern.ch/johnda/HH4b/prod/skims_2026_data_20261202_5cdc82a-415b9ff/output/skims_2026_data/modified_datasets/modified_datasets.yml): the full datasets metadata with those entries added.\n\n### Caveats\n\n- **B0 cutflow/lumis_processed incomplete:** cutflow `all` 77.7 M of 129.0 M; `lumis_processed` 23,156 of 39,012 LS. About 40 % of B0's chunks were recomputed by dask after workers were retired (B0 finished last) and came back through the reused-chunk path, which returned no cutflow or lumis. The picoAOD content is complete: 7,431,925 entries counted on EOS = `saved_events`, and `total_events` = DBS. Fixed for future skims by barista !346 (skim-cache-metadata). The other 5 eras are exact.\n- B1 and D1 failed once at startup (JSONDecodeError on the shared rucio `.sites_map.json` cache, written non-atomically by the parallel runner jobs); Snakemake's retry recovered both. Fixed in !346.\n- The skimmer stubs the lumimask and noise filters by design (`processor_HH4b` applies them), so 89 % of saved era-A events are golden. Don't derive the lumi from `lumis_processed`.\n",
@@ -124,5 +131,11 @@
     "eos": "root://cmseos.fnal.gov//store/user/jda102/HH4b_prod/skims_2026_data_20261202_5cdc82a-415b9ff",
     "ts": "2026-12-02 11:51:11",
     "ok": true
+  },
+  "cleaned": {
+    "ts": "2026-12-02 14:06:36",
+    "hosts": [
+      "cmslpc"
+    ]
   }
 }
