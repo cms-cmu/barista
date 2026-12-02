@@ -84,6 +84,18 @@ def n_lumis(lumis_processed):
     return sum(len(set(ls)) for ls in (lumis_processed or {}).values())
 
 
+def cutflow_all(entry):
+    """Smallest unweighted cutflow 'all' in a registry entry (cutFlow*UnitWeight), or None.
+
+    It equals total_events when every chunk's cutflow made it into the registry; a reused chunk
+    whose stored metadata lacked the cutflow (skims before barista skim-cache-metadata) leaves it
+    short while total_events is still complete.
+    """
+    values = [int(v["all"]) for k, v in entry.items()
+              if k.startswith("cutFlow") and k.endswith("UnitWeight") and isinstance(v, dict) and "all" in v]
+    return min(values) if values else None
+
+
 def check(registries, metadata, data_tier="nanoAOD"):
     names = das_names_by_key(metadata, data_tier)
     proxy = proxy_path()
@@ -95,6 +107,9 @@ def check(registries, metadata, data_tier="nanoAOD"):
             row = {"registry": os.path.basename(reg),
                    "skim_events": int(entry["total_events"]),
                    "skim_lumis": n_lumis(entry.get("lumis_processed"))}
+            if (cf := cutflow_all(entry)) is not None:
+                row["cutflow_all"] = cf
+                row["cutflow_diff"] = cf - row["skim_events"]
             if key not in names:
                 row.update(status="NOT_FOUND", error=f"no {data_tier} dataset for '{key}' in the metadata")
                 report[key] = row
@@ -126,6 +141,11 @@ def markdown(report):
                      f"{fmt('skim_lumis')} | {r['status']} |")
     ok = sum(r["status"] == "OK" for r in report.values())
     lines += ["", f"{ok} of {len(report)} datasets have every DBS event in the skim."]
+    short = {k: r["cutflow_diff"] for k, r in sorted(report.items()) if r.get("cutflow_diff")}
+    if short:
+        lines += ["", "WARNING: registry cutflow 'all' differs from total_events (cutflow/lumis_processed "
+                      "incomplete, picoAOD content unaffected): "
+                  + ", ".join(f"{k} {d:+,}" for k, d in short.items())]
     return "\n".join(lines) + "\n"
 
 

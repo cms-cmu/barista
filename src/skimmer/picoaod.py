@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import gc
+import json
 import logging
 import re
 import uuid
@@ -50,6 +51,32 @@ def _log_exception(e, *_):
 
 
 _decompression_executor = uproot.ThreadPoolExecutor()
+
+# Chunk-metadata key holding the per-chunk result entries that are not flat scalars (the cutflow
+# from addOutputSkim, lumis_processed, ...). Without it a chunk reused from its output file (a dask
+# retry after the first attempt already wrote it) came back without them, so the registry cutflow
+# and lumis_processed undercounted while total_events/saved_events were complete (2025 G01:
+# cutflow 'all' 1.39 M short; 2026 A0 test: 518 short).
+_EXTRAS_KEY = "_extras_json"
+
+
+def _to_jsonable(x):
+    """JSON form that keeps dict key types (lumis_processed uses int run numbers)."""
+    if isinstance(x, dict):
+        return {"__items__": [[_to_jsonable(k), _to_jsonable(v)] for k, v in x.items()]}
+    if isinstance(x, (list, tuple, set, np.ndarray)):
+        return [_to_jsonable(v) for v in x]
+    if isinstance(x, np.generic):
+        return x.item()
+    return x
+
+
+def _from_jsonable(x):
+    if isinstance(x, dict) and "__items__" in x:
+        return {_from_jsonable(k): _from_jsonable(v) for k, v in x["__items__"]}
+    if isinstance(x, list):
+        return [_from_jsonable(v) for v in x]
+    return x
 
 
 def _clear_cache(events: ak.Array):
@@ -146,6 +173,14 @@ class PicoAOD(ProcessorABC):
                 metadata = reader.load_metadata(
                     self._campaign, cached, builtin_types=True
                 )
+                extras = metadata.pop(_EXTRAS_KEY, None)
+                if extras:
+                    metadata |= _from_jsonable(json.loads(extras))
+                else:
+                    logging.warning(
+                        f"Reusing {cached.path} without stored cutflow/lumis: the registry "
+                        "cutflow and lumis_processed will miss this chunk"
+                    )
                 return {dataset: metadata | {"files": [cached], "source": source_chunk}}
             except Exception:
                 pass
@@ -319,7 +354,14 @@ class PicoAOD(ProcessorABC):
                 for stream_name, writer in active_writers.items():
                     stream_dataset = dataset if stream_name is None else f"{dataset}_{stream_name}"
                     if self._campaign is not None:
-                        writer.save_metadata(self._campaign, stream_metadata[stream_name])
+                        meta = stream_metadata[stream_name]
+                        extras = {
+                            k: v for k, v in result[stream_dataset].items()
+                            if k not in meta and k not in ("files", "source")
+                        }
+                        if extras:
+                            meta = meta | {_EXTRAS_KEY: json.dumps(_to_jsonable(extras))}
+                        writer.save_metadata(self._campaign, meta)
                     writer.__exit__(None, None, None)
                     if writer.tree is not None:
                         result[stream_dataset]["files"].append(writer.tree)

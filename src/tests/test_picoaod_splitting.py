@@ -167,5 +167,54 @@ class TestPicoAODSplitting(unittest.TestCase):
             self.assertFalse(any(k.startswith("Jet_") for k in keys))
 
 
+class _CountingCutflow:
+    """Minimal cutflow: an int-keyed lumis map (like src.skimmer.cutflow) plus a named cutflow."""
+
+    def __init__(self, n):
+        self.n = n
+
+    def addOutputSkim(self, o, dataset):
+        o[dataset]["cutFlowTest"] = {"all": float(self.n), "pass": np.float64(self.n / 2)}
+
+    def addOutputLumisProcessed(self, o, dataset, runs, lbs):
+        o[dataset]["lumis_processed"] = {np.int32(r): sorted({int(x) for x in lbs[runs == r]})
+                                         for r in set(np.asarray(runs))}
+
+
+class TestPicoAODChunkReuse(unittest.TestCase):
+    setUp = TestPicoAODSplitting.setUp
+    tearDown = TestPicoAODSplitting.tearDown
+
+    def test_reused_chunk_keeps_cutflow_and_lumis(self):
+        """A chunk reused from its output file (dask retry) must return the same cutflow/lumis."""
+        from coffea.nanoevents import NanoEventsFactory, BaseSchema
+
+        output_dir = os.path.join(self.temp_dir.name, "output_reuse")
+        results = []
+        for _ in range(2):  # same campaign: the second call finds the first call's file
+            skimmer = DummySingleStreamSkimmer(base_path=output_dir, step=50, campaign="skim-test")
+            skimmer._cutFlow = _CountingCutflow(100)
+            factory = NanoEventsFactory.from_root(
+                {self.root_file: "Events"},
+                schemaclass=BaseSchema,
+                metadata={
+                    "dataset": "TestDataset",
+                    "filename": self.root_file,
+                    "fileuuid": "12345678-1234-5678-1234-567812345678",
+                    "entrystart": 0,
+                    "entrystop": 100,
+                    "treename": "Events",
+                },
+            )
+            results.append(skimmer.process(factory.events())["TestDataset"])
+        first, reused = results
+        for key in ("total_events", "saved_events", "cutFlowTest", "lumis_processed"):
+            self.assertIn(key, reused, key)
+            self.assertEqual(first[key], reused[key], key)
+        self.assertEqual(reused["lumis_processed"], {1: [10]})
+        self.assertIsInstance(next(iter(reused["lumis_processed"])), int)
+        self.assertNotIn("_extras_json", reused)
+
+
 if __name__ == "__main__":
     unittest.main()
