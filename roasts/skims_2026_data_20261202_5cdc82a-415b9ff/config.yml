@@ -1,0 +1,50 @@
+# ==============================================================================
+# 2026 DATA SKIMS (ParkingHH0 + ParkingHH1, PromptReco-v1 NanoAODv15)
+# ==============================================================================
+# ./run_container snakemake -s coffea4bees/workflows/Snakefile_PhaseA_1_skimmer.smk \
+#     --configfile coffea4bees/workflows/config/skims_2026_data.yml --cores 4 --jobs 4
+#
+# ParkingHH0/1 are an event-split pair over the same lumisections (disjoint events), so
+# both are skimmed; the era keys are those of data.yml ('2026': X0 = HH0, X1 = HH1).
+# Era C is the 2026 low-PU run (no golden LS) and is not skimmed. Era A has golden LS.
+label: "skims_2026_data"
+output_path: "output/skims_2026_data/"
+
+dataset:
+  - "data"
+
+year_eras:
+  '2026':
+    - "A0"
+    - "B0"
+    - "D0"
+    - "A1"
+    - "B1"
+    - "D1"
+
+skimmer:
+  processor: "coffea4bees/skimmer/processor/skimmer_4b.py"
+  dataset_location: "coffea4bees/metadata/datasets/"
+  runner:
+    condor: true
+    shared_dask: true
+    run_performance: true
+    # Ordered: coffea takes the first listed site holding each file. All 2026 datasets have a
+    # full T1_US_FNAL_Disk copy except /ParkingHH0/Run2026D (full copies at T2_US_UCSD and
+    # T2_US_MIT; checked 2026-12-02); CERN/DESY are fallbacks.
+    allowlist_sites:
+      - T1_US_FNAL_Disk
+      - T3_US_FNALLPC
+      - T2_US_Wisconsin
+      - T2_US_MIT
+      - T2_US_UCSD
+      - T2_US_Purdue
+      - T2_US_Caltech
+      - T2_US_Nebraska
+      - T2_US_Vanderbilt
+      - T2_US_Florida
+      - T2_CH_CERN
+      - T2_DE_DESY
+
+  config:
+    base_path: root://cmseos.fnal.gov//store/user/jda102/XX4b/2026_data_skims/
