@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# roast ttHbb_stat_only_corner_veto_20261202_6791ca0-1a4c107 step F -- generated 2026-12-03 08:47:37
+# roast ttHbb_stat_only_corner_veto_20261202_6791ca0-1a4c107 step F -- generated 2026-12-03 11:40:44
 # Everything lives in main() so bash parses the whole file before executing: a later
 # regeneration of this script cannot derail a run that is already in progress.
 main() {

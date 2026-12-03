@@ -6,6 +6,9 @@ unify_background: true
 dataset:
 - ttHbb
 - data
+- TTTo2L2Nu_stitched
+- TTToSemiLeptonic_stitched
+- TTToHadronic_stitched
 year_eras:
   UL16_preVFP:
   - C
@@ -496,6 +499,8 @@ make_combine_inputs:
   rebin: 12
   stat_only: --stat_only
   unify_background: true
+  tt_processes:
+  - TTbar4b_from_d3
 combine_flags: --three_tag threeTag --four_tag fourTag --region sum --blind
 likelihood_scan_points: 40
 likelihood_scan_r_min: 0

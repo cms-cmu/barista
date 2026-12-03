@@ -10,14 +10,14 @@
     "web": "https://gitlab.cern.ch/cms-cmu/barista"
   },
   "coffea4bees": {
-    "sha": "1a4c107e3b4c6e0a2d43932f2004d8d3029aa4b7",
+    "sha": "8762091a6d41ba7f7082249e9807192eda26ef9c",
     "origin": "ssh://git@gitlab.cern.ch:7999/cms-cmu/coffea4bees.git",
     "web": "https://gitlab.cern.ch/cms-cmu/coffea4bees"
   },
   "config": {
     "source": "coffea4bees/workflows/config/ttHbb_stat_only_corner_veto.yml",
     "captured": "config.yml",
-    "sha256": "235a6080de51f5ad9adb8ac125cb895c0d89960fa3ddf4444540d8875d741a0d",
+    "sha256": "282b3d21f8819d7fe9bf4d5e63dda18279b06608b1457fd385fee596e4499d6d",
     "base": [
       {
         "source": "coffea4bees/workflows/config/ttHbb.yml",
@@ -164,6 +164,32 @@
           "window": "ttHbb_stat_only_corner_veto_6791ca0-1a4c107_C4",
           "ssh": "algomez@cmslpc333.fnal.gov",
           "config_sha256": "235a6080de51"
+        },
+        {
+          "ts": "2026-12-03 11:02:50",
+          "cores": 4,
+          "extra": "-n",
+          "user_extra": "",
+          "targets": "",
+          "dry_run": true,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_stat_only_corner_veto_6791ca0-1a4c107_C4",
+          "ssh": "algomez@cmslpc310.fnal.gov",
+          "config_sha256": "235a6080de51"
+        },
+        {
+          "ts": "2026-12-03 11:04:10",
+          "cores": 4,
+          "extra": "",
+          "user_extra": "",
+          "targets": "",
+          "dry_run": false,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_stat_only_corner_veto_6791ca0-1a4c107_C4",
+          "ssh": "algomez@cmslpc310.fnal.gov",
+          "config_sha256": "235a6080de51"
         }
       ]
     },
@@ -232,6 +258,58 @@
           "window": "ttHbb_stat_only_corner_veto_6791ca0-1a4c107_F",
           "ssh": "algomez@cmslpc333.fnal.gov",
           "config_sha256": "235a6080de51"
+        },
+        {
+          "ts": "2026-12-03 11:35:17",
+          "cores": 4,
+          "extra": "-n",
+          "user_extra": "",
+          "targets": "",
+          "dry_run": true,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_stat_only_corner_veto_6791ca0-1a4c107_F",
+          "ssh": "algomez@cmslpc310.fnal.gov",
+          "config_sha256": "235a6080de51"
+        },
+        {
+          "ts": "2026-12-03 11:37:30",
+          "cores": 4,
+          "extra": "-n",
+          "user_extra": "",
+          "targets": "",
+          "dry_run": true,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_stat_only_corner_veto_6791ca0-1a4c107_F",
+          "ssh": "algomez@cmslpc310.fnal.gov",
+          "config_sha256": "235a6080de51"
+        },
+        {
+          "ts": "2026-12-03 11:39:27",
+          "cores": 4,
+          "extra": "-n",
+          "user_extra": "",
+          "targets": "",
+          "dry_run": true,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_stat_only_corner_veto_6791ca0-1a4c107_F",
+          "ssh": "algomez@cmslpc310.fnal.gov",
+          "config_sha256": "282b3d21f881"
+        },
+        {
+          "ts": "2026-12-03 11:40:46",
+          "cores": 4,
+          "extra": "",
+          "user_extra": "",
+          "targets": "",
+          "dry_run": false,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_stat_only_corner_veto_6791ca0-1a4c107_F",
+          "ssh": "algomez@cmslpc310.fnal.gov",
+          "config_sha256": "282b3d21f881"
         }
       ]
     }
@@ -239,8 +317,8 @@
   "hosts": {
     "cmslpc": {
       "checkout": "/uscms_data/d3/algomez/ttHbb/prod/ttHbb_stat_only_corner_veto_20261202_6791ca0-1a4c107/barista",
-      "ssh": "algomez@cmslpc333.fnal.gov",
-      "checked_out": "2026-12-02 17:04:36"
+      "ssh": "algomez@cmslpc310.fnal.gov",
+      "checked_out": "2026-12-03 11:37:27"
     },
     "nautilus": {
       "checkout": "/workspace/users/algomez/prod/ttHbb_stat_only_corner_veto_20261202_6791ca0-1a4c107/barista",
@@ -250,7 +328,7 @@
   "publish": {
     "eos": "/eos/user/a/algomez/www/ttHbb/prod/ttHbb_stat_only_corner_veto_20261202_6791ca0-1a4c107",
     "url": "https://plotsalgomez.webtest.cern.ch/ttHbb/prod/ttHbb_stat_only_corner_veto_20261202_6791ca0-1a4c107/",
-    "ts": "2026-12-03 09:41:52",
+    "ts": "2026-12-03 15:17:43",
     "ok": true,
     "pages": [
       "logs/B_rulegraph.svg",
@@ -283,6 +361,8 @@
       "output/ttHbb/PhaseF_1_analysis/cutflow_crosscheck_ttHbb_stat_only_corner_veto.html",
       "output/ttHbb/PhaseF_1_analysis/cutflow_ttHbb_stat_only_corner_veto.html",
       "output/ttHbb/PhaseF_1_analysis/plots_ttHbb_stat_only_corner_veto/index.html",
+      "output/ttHbb/PhaseF_1_analysis/plots_ttbar3b_MC_vs_d3/index.html",
+      "output/ttHbb/PhaseF_1_analysis/plots_ttbar_MC_vs_d3/index.html",
       "output/ttHbb/PhaseF_2_stats/summary.html"
     ]
   },
@@ -395,13 +475,76 @@
       "event": "archive",
       "host": "cmslpc",
       "ok": true
+    },
+    {
+      "ts": "2026-12-03 11:02:23",
+      "event": "checkout",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-03 11:02:50",
+      "event": "submit",
+      "step": "C4",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-03 11:04:10",
+      "event": "submit",
+      "step": "C4",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-03 11:35:17",
+      "event": "submit",
+      "step": "F",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-03 11:37:27",
+      "event": "checkout",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-03 11:37:30",
+      "event": "submit",
+      "step": "F",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-03 11:39:27",
+      "event": "config-edited",
+      "sha256": "282b3d21f881"
+    },
+    {
+      "ts": "2026-12-03 11:39:27",
+      "event": "submit",
+      "step": "F",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-03 11:40:46",
+      "event": "submit",
+      "step": "F",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-03 15:17:43",
+      "event": "publish",
+      "host": "cmslpc",
+      "ok": true
+    },
+    {
+      "ts": "2026-12-03 15:18:22",
+      "event": "archive",
+      "host": "cmslpc",
+      "ok": true
     }
   ],
   "notes": "",
   "category": "",
   "archive": {
     "eos": "root://cmseos.fnal.gov//store/user/algomez/HH4b_prod/ttHbb_stat_only_corner_veto_20261202_6791ca0-1a4c107",
-    "ts": "2026-12-03 09:42:33",
+    "ts": "2026-12-03 15:18:22",
     "ok": true
   }
 }
