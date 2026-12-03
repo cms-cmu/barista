@@ -90,6 +90,20 @@ class TestConfigLayeringAndResolution(unittest.TestCase):
         errs = [i for i in issues if i.severity == "ERROR"]
         self.assertTrue(any("not found" in e.message for e in errs))
 
+    def test_single_master_base_policy(self):
+        cfg_dir = self.root / "coffea4bees" / "workflows" / "config"
+        cfg_dir.mkdir(parents=True)
+        (cfg_dir / "ttHbb_stat_only_base.yml").write_text("label: base\n")
+        (cfg_dir / "study_a.yml").write_text("base: coffea4bees/workflows/config/ttHbb_stat_only_base.yml\n")
+        (cfg_dir / "study_bad.yml").write_text("base: coffea4bees/workflows/config/study_a.yml\n")
+
+        _, _, ok_issues = resolve_config_chain(cfg_dir / "study_a.yml", repo_root=self.root)
+        self.assertEqual([i for i in ok_issues if i.severity == "ERROR"], [])
+
+        _, _, bad_issues = resolve_config_chain(cfg_dir / "study_bad.yml", repo_root=self.root)
+        errs = [i for i in bad_issues if i.severity == "ERROR"]
+        self.assertTrue(any(e.category == "LAYERING" and "non-base config" in e.message for e in errs))
+
 
 class TestDuplicateAndDivergenceAudits(unittest.TestCase):
     def test_dataset_synchronization_detects_missing_signal_in_training(self):

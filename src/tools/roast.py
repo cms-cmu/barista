@@ -784,78 +784,30 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def _config_layering_mod():
+    tools_dir = str(Path(__file__).resolve().parent)
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import config_layering
+    return config_layering
+
+
 def _merge_config(base: dict, over: dict) -> dict:
-    """Recursive dict merge, `over` winning; lists and scalars are replaced.
-    Same semantics as snakemake's own merge of repeated --configfile, so a layered config
-    run by hand as `--configfile <base> --configfile <file>` sees what the roast captured."""
-    out = dict(base)
-    for k, v in over.items():
-        out[k] = _merge_config(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
-    return out
-
-
-def _resolve_base_path(base: str, current_path: Path) -> Path:
-    """Resolve a `base:` path relative to barista ROOT, falling back to `current_path.parent`."""
-    cand_root = ROOT / base
-    if cand_root.exists():
-        return cand_root
-    cand_rel = current_path.parent / base
-    if cand_rel.exists():
-        return cand_rel
-    die(f"{current_path}: base config {base} not found")
-
-
-def _resolve_config_node(obj, current_path: Path, seen: tuple, chain: list, chain_seen: set, yaml_mod):
-    """Recursively expand `base:` (str or list[str]) at any dict nesting level."""
-    if isinstance(obj, list):
-        return [_resolve_config_node(x, current_path, seen, chain, chain_seen, yaml_mod) for x in obj]
-    if not isinstance(obj, dict):
-        return obj
-
-    work = dict(obj)
-    base_val = work.pop("base", None)
-    merged_bases: dict = {}
-    if base_val is not None:
-        bases = [base_val] if isinstance(base_val, str) else list(base_val) if isinstance(base_val, list) else None
-        if bases is None:
-            die(f"{current_path}: invalid `base:` value {base_val!r} (expected string or list)")
-        for b in bases:
-            if not isinstance(b, str):
-                die(f"{current_path}: invalid `base:` entry {b!r} (expected string)")
-            base_path = _resolve_base_path(b, current_path)
-            b_dict = _load_layered_into(base_path, seen, chain, chain_seen, yaml_mod)
-            rpath = base_path.resolve()
-            if rpath not in chain_seen:
-                chain_seen.add(rpath)
-                chain.append({"source": str(b), "sha256": sha256_file(base_path)})
-            merged_bases = _merge_config(merged_bases, b_dict)
-
-    resolved_self = {
-        k: _resolve_config_node(v, current_path, seen, chain, chain_seen, yaml_mod)
-        for k, v in work.items()
-    }
-    return _merge_config(merged_bases, resolved_self) if merged_bases else resolved_self
-
-
-def _load_layered_into(path: Path, seen: tuple, chain: list, chain_seen: set, yaml_mod) -> dict:
-    rpath = path.resolve()
-    if rpath in seen:
-        die(f"config base cycle: {' -> '.join(str(p) for p in (*seen, path))}")
-    with open(path) as f:
-        cfg = yaml_mod.safe_load(f) or {}
-    if not isinstance(cfg, dict):
-        die(f"{path}: expected mapping at root, got {type(cfg).__name__}")
-    return _resolve_config_node(cfg, path, (*seen, rpath), chain, chain_seen, yaml_mod)
+    """Delegate dict + module-keyed list merge to `src/tools/config_layering.py`."""
+    return _config_layering_mod().merge_config(base, over)
 
 
 def _load_layered_config(path: Path, seen: tuple = ()) -> tuple[dict, list[dict]]:
     """Load a workflow config and the tree of `base:` configs under it (top-level and nested).
     Returns the merged dict and the bases, innermost first, as [{source, sha256}]."""
-    import yaml     # only layered configs need it; roast is otherwise stdlib (see CI job code_roast_barista)
-    chain: list[dict] = []
-    chain_seen: set[Path] = set()
-    merged = _load_layered_into(path, seen, chain, chain_seen, yaml)
-    return merged, chain
+    cl = _config_layering_mod()
+    try:
+        merged, chain = cl.resolve_layered_config(path, ROOT, seen=seen)
+    except ImportError as e:
+        die(f"{path}: PyYAML is required to load layered configs ({e})")
+    except (FileNotFoundError, ValueError) as e:
+        die(str(e))
+    return merged, [{"source": b["source"], "sha256": b["sha256"]} for b in chain]
 
 
 def _norm_url(url: str) -> str:
