@@ -1,0 +1,295 @@
+{
+  "id": "ttHbb_full_syst_corner_veto_cat_year_20261127_dd942a3-0e990bc",
+  "label": "ttHbb_full_syst_corner_veto_cat_year",
+  "analysis": "ttHbb",
+  "created": "2026-11-27 15:33:19",
+  "owner": "Alejandro Gomez",
+  "barista": {
+    "sha": "dd942a3b9582b7ec7c365635e5bb96444a8192df",
+    "origin": "ssh://git@gitlab.cern.ch:7999/cms-cmu/barista.git",
+    "web": "https://gitlab.cern.ch/cms-cmu/barista"
+  },
+  "coffea4bees": {
+    "sha": "0e990bc8c796c52f6b634f40b70e5b2c647c214b",
+    "origin": "ssh://git@gitlab.cern.ch:7999/cms-cmu/coffea4bees.git",
+    "web": "https://gitlab.cern.ch/cms-cmu/coffea4bees"
+  },
+  "config": {
+    "source": "coffea4bees/workflows/config/ttHbb_full_syst.yml",
+    "captured": "config.yml",
+    "sha256": "bf3138c82151eee93247e986a8893e39b0da63cc8efe4b939a62eed30e51b3d7",
+    "base": [
+      {
+        "source": "coffea4bees/workflows/config/ttHbb.yml",
+        "sha256": "77cb257183a44b579ca49780d05d552bdab23fdedb5a190f6a6537610c92ba03"
+      }
+    ],
+    "validation": {
+      "valid": true,
+      "errors": 0,
+      "warnings": 4,
+      "infos": 1
+    }
+  },
+  "inputs": {
+    "upstream": [
+      {
+        "id": "ttHbb_stat_only_corner_veto_cat_year_DF_20261126_d095fd0-32d5400",
+        "barista": "d095fd09945d48a664458109e820fd4da0f18c11",
+        "coffea4bees": "32d54006fc0d40f8e04c82dc68673575e5abc654",
+        "eos": "root://cmseos.fnal.gov//store/user/algomez/HH4b_prod/ttHbb_stat_only_corner_veto_cat_year_DF_20261126_d095fd0-32d5400",
+        "archived": true
+      },
+      {
+        "id": "ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_20261127_03b56d0-0b6f2d1",
+        "barista": "03b56d037c329a1269e8022e2467b808285f87c4",
+        "coffea4bees": "0b6f2d1a55c6b39b1902e496880ec8d31f2d76e4",
+        "eos": "root://cmseos.fnal.gov//store/user/algomez/HH4b_prod/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_20261127_03b56d0-0b6f2d1",
+        "archived": true
+      }
+    ],
+    "refs": {
+      "nominal_hists": {
+        "url": "root://cmseos.fnal.gov//store/user/algomez/HH4b_prod/ttHbb_stat_only_corner_veto_cat_year_DF_20261126_d095fd0-32d5400/output/ttHbb/PhaseF_1_analysis/histAll_ttHbb_stat_only_corner_veto_cat_year_DF.coffea",
+        "roast": "ttHbb_stat_only_corner_veto_cat_year_DF_20261126_d095fd0-32d5400"
+      },
+      "bkg_syst_file": {
+        "url": "root://cmseos.fnal.gov//store/user/algomez/HH4b_prod/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_20261127_03b56d0-0b6f2d1/output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_20261127_03b56d0-0b6f2d1/bkg_syst_F_2_run_two_stage_closure/closure_fits/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year/SvB_MA/rebin16/SR/ttHbb/hists_closure_ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_SvB_MA_ps_ttHbb_rebin16.pkl",
+        "roast": "ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_20261127_03b56d0-0b6f2d1"
+      },
+      "SvB_MA": {
+        "url": "{roast:stat_only}/friend/SvB_MA_ttHbb_stitched/result.json@@analysis.0.merged",
+        "roast": "ttHbb_stat_only_corner_veto_cat_year_DF_20261126_d095fd0-32d5400"
+      },
+      "svb_binning": {
+        "url": "{roast:stat_only}/handoff/svb_quantiles.json",
+        "roast": "ttHbb_stat_only_corner_veto_cat_year_DF_20261126_d095fd0-32d5400"
+      }
+    }
+  },
+  "user_paths": {
+    "eos_prod": "root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod",
+    "web_prod": "root://eosuser.cern.ch//eos/user/a/algomez/www/ttHbb/prod"
+  },
+  "steps": [
+    {
+      "name": "FULL_SYST",
+      "host": "cmslpc",
+      "snakefile": "coffea4bees/workflows/Snakefile_full_syst.smk",
+      "targets": "",
+      "extra": "",
+      "runs": [
+        {
+          "ts": "2026-11-27 15:34:12",
+          "cores": 4,
+          "extra": "-n",
+          "user_extra": "",
+          "targets": "",
+          "dry_run": true,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_full_syst_corner_veto_cat_year_dd942a3-0e990bc_FULL_SYST",
+          "ssh": "algomez@cmslpc336.fnal.gov",
+          "config_sha256": "8c5d54f9e9c4"
+        },
+        {
+          "ts": "2026-11-27 15:36:03",
+          "cores": 4,
+          "extra": "",
+          "user_extra": "",
+          "targets": "",
+          "dry_run": false,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_full_syst_corner_veto_cat_year_dd942a3-0e990bc_FULL_SYST",
+          "ssh": "algomez@cmslpc336.fnal.gov",
+          "config_sha256": "8c5d54f9e9c4"
+        },
+        {
+          "ts": "2026-11-27 19:34:26",
+          "cores": 4,
+          "extra": "-n",
+          "user_extra": "",
+          "targets": "",
+          "dry_run": true,
+          "test": false,
+          "resume": true,
+          "window": "ttHbb_full_syst_corner_veto_cat_year_dd942a3-0e990bc_FULL_SYST",
+          "ssh": "algomez@cmslpc336.fnal.gov",
+          "config_sha256": "bf3138c82151"
+        },
+        {
+          "ts": "2026-11-27 19:35:51",
+          "cores": 4,
+          "extra": "-n",
+          "user_extra": "",
+          "targets": "",
+          "dry_run": true,
+          "test": false,
+          "resume": true,
+          "window": "ttHbb_full_syst_corner_veto_cat_year_dd942a3-0e990bc_FULL_SYST",
+          "ssh": "algomez@cmslpc336.fnal.gov",
+          "config_sha256": "bf3138c82151"
+        },
+        {
+          "ts": "2026-11-27 19:36:41",
+          "cores": 4,
+          "extra": "--rerun-triggers mtime -n",
+          "user_extra": "--rerun-triggers mtime",
+          "targets": "",
+          "dry_run": true,
+          "test": false,
+          "resume": true,
+          "window": "ttHbb_full_syst_corner_veto_cat_year_dd942a3-0e990bc_FULL_SYST",
+          "ssh": "algomez@cmslpc336.fnal.gov",
+          "config_sha256": "bf3138c82151"
+        },
+        {
+          "ts": "2026-11-27 19:37:27",
+          "cores": 4,
+          "extra": "--rerun-triggers mtime --allowed-rules make_combine_inputs_full_syst workspace limits significance fit_diagnostics_sb postfit impacts_initial_fit impacts_do_fits impacts_collect split_impacts likelihood_scan_snapshot likelihood_scan_chunk likelihood_scan plot_systematics_full_syst gallery_systematics_full_syst stat_summary_full_syst final_output -n",
+          "user_extra": "--rerun-triggers mtime --allowed-rules make_combine_inputs_full_syst workspace limits significance fit_diagnostics_sb postfit impacts_initial_fit impacts_do_fits impacts_collect split_impacts likelihood_scan_snapshot likelihood_scan_chunk likelihood_scan plot_systematics_full_syst gallery_systematics_full_syst stat_summary_full_syst final_output",
+          "targets": "",
+          "dry_run": true,
+          "test": false,
+          "resume": true,
+          "window": "ttHbb_full_syst_corner_veto_cat_year_dd942a3-0e990bc_FULL_SYST",
+          "ssh": "algomez@cmslpc336.fnal.gov",
+          "config_sha256": "bf3138c82151"
+        },
+        {
+          "ts": "2026-11-27 19:37:59",
+          "cores": 4,
+          "extra": "--rerun-triggers mtime --allowed-rules make_combine_inputs_full_syst workspace limits significance fit_diagnostics_sb postfit impacts_initial_fit impacts_do_fits impacts_collect split_impacts likelihood_scan_snapshot likelihood_scan_chunk likelihood_scan plot_systematics_full_syst gallery_systematics_full_syst stat_summary_full_syst final_output",
+          "user_extra": "--rerun-triggers mtime --allowed-rules make_combine_inputs_full_syst workspace limits significance fit_diagnostics_sb postfit impacts_initial_fit impacts_do_fits impacts_collect split_impacts likelihood_scan_snapshot likelihood_scan_chunk likelihood_scan plot_systematics_full_syst gallery_systematics_full_syst stat_summary_full_syst final_output",
+          "targets": "",
+          "dry_run": false,
+          "test": false,
+          "resume": true,
+          "window": "ttHbb_full_syst_corner_veto_cat_year_dd942a3-0e990bc_FULL_SYST",
+          "ssh": "algomez@cmslpc336.fnal.gov",
+          "config_sha256": "bf3138c82151"
+        }
+      ]
+    }
+  ],
+  "workflow": "full_syst",
+  "hosts": {
+    "cmslpc": {
+      "checkout": "/uscms_data/d3/algomez/ttHbb/prod/ttHbb_full_syst_corner_veto_cat_year_20261127_dd942a3-0e990bc/barista",
+      "ssh": "algomez@cmslpc336.fnal.gov",
+      "checked_out": "2026-11-27 15:34:09"
+    }
+  },
+  "publish": {
+    "eos": "/eos/user/a/algomez/www/ttHbb/prod/ttHbb_full_syst_corner_veto_cat_year_20261127_dd942a3-0e990bc",
+    "url": "https://plotsalgomez.webtest.cern.ch/ttHbb/prod/ttHbb_full_syst_corner_veto_cat_year_20261127_dd942a3-0e990bc/",
+    "ts": "2026-11-30 11:03:24",
+    "ok": true,
+    "pages": [
+      "logs/FULL_SYST_rulegraph.svg",
+      "logs/FULL_SYST_summary.txt",
+      "output/ttHbb_full_syst/PhaseF_1_analysis/cutflow_systematics.html",
+      "output/ttHbb_full_syst/PhaseF_1_analysis/signal_crosscheck.html",
+      "output/ttHbb_full_syst/PhaseF_2_stats/inclusive/plots_systematics/index.html",
+      "output/ttHbb_full_syst/PhaseF_2_stats/jets_gt6/plots_systematics/index.html",
+      "output/ttHbb_full_syst/PhaseF_2_stats/jets_gt6_lepton_veto/plots_systematics/index.html",
+      "output/ttHbb_full_syst/PhaseF_2_stats/lepton_veto/plots_systematics/index.html",
+      "output/ttHbb_full_syst/PhaseF_2_stats/summary.html",
+      "output/ttHbb_full_syst_rebin24/PhaseF_2_stats/inclusive/plots_systematics/index.html",
+      "output/ttHbb_full_syst_rebin24/PhaseF_2_stats/jets_gt6/plots_systematics/index.html",
+      "output/ttHbb_full_syst_rebin24/PhaseF_2_stats/jets_gt6_lepton_veto/plots_systematics/index.html",
+      "output/ttHbb_full_syst_rebin24/PhaseF_2_stats/lepton_veto/plots_systematics/index.html",
+      "output/ttHbb_full_syst_rebin24/PhaseF_2_stats/summary.html"
+    ]
+  },
+  "history": [
+    {
+      "ts": "2026-11-27 15:33:19",
+      "event": "new"
+    },
+    {
+      "ts": "2026-11-27 15:34:09",
+      "event": "checkout",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-11-27 15:34:12",
+      "event": "submit",
+      "step": "FULL_SYST",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-11-27 15:36:03",
+      "event": "submit",
+      "step": "FULL_SYST",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-11-27 19:34:26",
+      "event": "config-edited",
+      "sha256": "bf3138c82151"
+    },
+    {
+      "ts": "2026-11-27 19:34:26",
+      "event": "resume",
+      "step": "FULL_SYST",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-11-27 19:35:51",
+      "event": "resume",
+      "step": "FULL_SYST",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-11-27 19:36:41",
+      "event": "resume",
+      "step": "FULL_SYST",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-11-27 19:37:27",
+      "event": "resume",
+      "step": "FULL_SYST",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-11-27 19:37:59",
+      "event": "resume",
+      "step": "FULL_SYST",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-11-27 20:44:53",
+      "event": "publish",
+      "host": "cmslpc",
+      "ok": true
+    },
+    {
+      "ts": "2026-11-30 11:03:24",
+      "event": "publish",
+      "host": "cmslpc",
+      "ok": true
+    },
+    {
+      "ts": "2026-12-02 12:11:32",
+      "event": "archive",
+      "host": "cmslpc",
+      "ok": false
+    },
+    {
+      "ts": "2026-12-02 12:11:42",
+      "event": "archive",
+      "host": "cmslpc",
+      "ok": true
+    }
+  ],
+  "notes": "",
+  "category": "",
+  "archive": {
+    "eos": "root://cmseos.fnal.gov//store/user/algomez/HH4b_prod/ttHbb_full_syst_corner_veto_cat_year_20261127_dd942a3-0e990bc",
+    "ts": "2026-12-02 12:11:42",
+    "ok": true
+  }
+}
