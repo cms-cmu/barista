@@ -134,8 +134,89 @@ def _merge_dict(base: dict, over: dict) -> dict:
     return out
 
 
+def _resolve_node(
+    obj,
+    current_path: Path,
+    repo_root: Path,
+    seen: tuple[Path, ...],
+    resolved_bases: list[Path],
+    resolved_seen: set[Path],
+    issues: list[Issue],
+):
+    """Recursively expand `base:` (string or list) at any dict nesting level."""
+    if isinstance(obj, list):
+        return [
+            _resolve_node(x, current_path, repo_root, seen, resolved_bases, resolved_seen, issues)
+            for x in obj
+        ]
+    if not isinstance(obj, dict):
+        return obj
+
+    work = dict(obj)
+    base_val = work.pop("base", None)
+    bases_to_load: list[Path] = []
+    if base_val is not None:
+        if isinstance(base_val, str):
+            bases_to_load.append(Path(base_val))
+        elif isinstance(base_val, list):
+            for b in base_val:
+                if isinstance(b, str):
+                    bases_to_load.append(Path(b))
+                else:
+                    issues.append(Issue(
+                        severity="ERROR",
+                        category="SYNTAX",
+                        key="base",
+                        message=f"Invalid base entry {b!r} in {current_path.name} (expected string)",
+                    ))
+        else:
+            issues.append(Issue(
+                severity="ERROR",
+                category="SYNTAX",
+                key="base",
+                message=f"Invalid base value {base_val!r} in {current_path.name} (expected string or list)",
+            ))
+
+    merged_base: dict = {}
+    for b in bases_to_load:
+        chosen_base = None
+        cand1 = repo_root / b
+        cand2 = current_path.parent / b
+        cand3 = repo_root / "coffea4bees/workflows/config" / b
+        cand4 = repo_root / "workflows/config" / b
+
+        for cand in [cand1, cand2, cand3, cand4]:
+            if cand.is_file():
+                chosen_base = cand.resolve()
+                break
+
+        if not chosen_base:
+            issues.append(Issue(
+                severity="ERROR",
+                category="SYNTAX",
+                key="base",
+                message=f"Base config '{b}' referenced by {current_path.name} not found",
+                suggestion=f"Checked: {cand1}, {cand2}, {cand3}"
+            ))
+            continue
+
+        b_dict, b_chain, b_issues = resolve_config_chain(chosen_base, repo_root, (*seen, current_path))
+        issues.extend(b_issues)
+        for item in [*b_chain, chosen_base]:
+            if item not in resolved_seen:
+                resolved_seen.add(item)
+                resolved_bases.append(item)
+        merged_base = _merge_dict(merged_base, b_dict)
+
+    resolved_self = {
+        k: _resolve_node(v, current_path, repo_root, seen, resolved_bases, resolved_seen, issues)
+        for k, v in work.items()
+    }
+    return _merge_dict(merged_base, resolved_self) if merged_base else resolved_self
+
+
 def resolve_config_chain(path: Path, repo_root: Path, seen: tuple[Path, ...] = ()) -> tuple[dict, list[Path], list[Issue]]:
-    """Recursively resolve the base: inheritance chain, innermost first."""
+    """Recursively resolve the base: inheritance tree (top-level and nested), innermost first."""
     issues: list[Issue] = []
     path = path.resolve()
 
@@ -182,47 +263,9 @@ def resolve_config_chain(path: Path, repo_root: Path, seen: tuple[Path, ...] = (
         ))
         return {}, [], issues
 
-    # Discover base file(s)
-    base_val = parsed.get("base")
-    bases_to_load: list[Path] = []
-    if base_val:
-        if isinstance(base_val, str):
-            bases_to_load.append(Path(base_val))
-        elif isinstance(base_val, list):
-            bases_to_load.extend(Path(b) for b in base_val)
-
-    merged_base: dict = {}
     resolved_bases: list[Path] = []
-
-    for b in bases_to_load:
-        chosen_base = None
-        cand1 = path.parent / b
-        cand2 = repo_root / b
-        cand3 = repo_root / "coffea4bees/workflows/config" / b
-        cand4 = repo_root / "workflows/config" / b
-
-        for cand in [cand1, cand2, cand3, cand4]:
-            if cand.is_file():
-                chosen_base = cand.resolve()
-                break
-
-        if not chosen_base:
-            issues.append(Issue(
-                severity="ERROR",
-                category="SYNTAX",
-                key="base",
-                message=f"Base config '{b}' referenced by {path.name} not found",
-                suggestion=f"Checked: {cand1}, {cand2}, {cand3}"
-            ))
-            continue
-
-        b_dict, b_chain, b_issues = resolve_config_chain(chosen_base, repo_root, (*seen, path))
-        issues.extend(b_issues)
-        resolved_bases.extend(b_chain)
-        resolved_bases.append(chosen_base)
-        merged_base = _merge_dict(merged_base, b_dict)
-
-    final_merged = _merge_dict(merged_base, parsed)
+    resolved_seen: set[Path] = set()
+    final_merged = _resolve_node(parsed, path, repo_root, seen, resolved_bases, resolved_seen, issues)
     return final_merged, resolved_bases, issues
 
 

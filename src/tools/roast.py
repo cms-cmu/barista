@@ -794,22 +794,68 @@ def _merge_config(base: dict, over: dict) -> dict:
     return out
 
 
-def _load_layered_config(path: Path, seen: tuple = ()) -> tuple[dict, list[dict]]:
-    """Load a workflow config and the chain of `base:` configs under it.
-    Returns the merged dict and the bases, innermost first, as [{source, sha256}]."""
-    import yaml     # only layered configs need it; roast is otherwise stdlib (see CI job code_roast_barista)
-    if path.resolve() in seen:
+def _resolve_base_path(base: str, current_path: Path) -> Path:
+    """Resolve a `base:` path relative to barista ROOT, falling back to `current_path.parent`."""
+    cand_root = ROOT / base
+    if cand_root.exists():
+        return cand_root
+    cand_rel = current_path.parent / base
+    if cand_rel.exists():
+        return cand_rel
+    die(f"{current_path}: base config {base} not found")
+
+
+def _resolve_config_node(obj, current_path: Path, seen: tuple, chain: list, chain_seen: set, yaml_mod):
+    """Recursively expand `base:` (str or list[str]) at any dict nesting level."""
+    if isinstance(obj, list):
+        return [_resolve_config_node(x, current_path, seen, chain, chain_seen, yaml_mod) for x in obj]
+    if not isinstance(obj, dict):
+        return obj
+
+    work = dict(obj)
+    base_val = work.pop("base", None)
+    merged_bases: dict = {}
+    if base_val is not None:
+        bases = [base_val] if isinstance(base_val, str) else list(base_val) if isinstance(base_val, list) else None
+        if bases is None:
+            die(f"{current_path}: invalid `base:` value {base_val!r} (expected string or list)")
+        for b in bases:
+            if not isinstance(b, str):
+                die(f"{current_path}: invalid `base:` entry {b!r} (expected string)")
+            base_path = _resolve_base_path(b, current_path)
+            b_dict = _load_layered_into(base_path, seen, chain, chain_seen, yaml_mod)
+            rpath = base_path.resolve()
+            if rpath not in chain_seen:
+                chain_seen.add(rpath)
+                chain.append({"source": str(b), "sha256": sha256_file(base_path)})
+            merged_bases = _merge_config(merged_bases, b_dict)
+
+    resolved_self = {
+        k: _resolve_config_node(v, current_path, seen, chain, chain_seen, yaml_mod)
+        for k, v in work.items()
+    }
+    return _merge_config(merged_bases, resolved_self) if merged_bases else resolved_self
+
+
+def _load_layered_into(path: Path, seen: tuple, chain: list, chain_seen: set, yaml_mod) -> dict:
+    rpath = path.resolve()
+    if rpath in seen:
         die(f"config base cycle: {' -> '.join(str(p) for p in (*seen, path))}")
     with open(path) as f:
-        cfg = yaml.safe_load(f) or {}
-    base = cfg.pop("base", None)
-    if base is None:
-        return cfg, []
-    base_path = ROOT / base      # relative to the barista root, like every other path in these configs
-    if not base_path.exists():
-        die(f"{path}: base config {base} not found")
-    merged, chain = _load_layered_config(base_path, (*seen, path.resolve()))
-    return _merge_config(merged, cfg), [*chain, {"source": str(base), "sha256": sha256_file(base_path)}]
+        cfg = yaml_mod.safe_load(f) or {}
+    if not isinstance(cfg, dict):
+        die(f"{path}: expected mapping at root, got {type(cfg).__name__}")
+    return _resolve_config_node(cfg, path, (*seen, rpath), chain, chain_seen, yaml_mod)
+
+
+def _load_layered_config(path: Path, seen: tuple = ()) -> tuple[dict, list[dict]]:
+    """Load a workflow config and the tree of `base:` configs under it (top-level and nested).
+    Returns the merged dict and the bases, innermost first, as [{source, sha256}]."""
+    import yaml     # only layered configs need it; roast is otherwise stdlib (see CI job code_roast_barista)
+    chain: list[dict] = []
+    chain_seen: set[Path] = set()
+    merged = _load_layered_into(path, seen, chain, chain_seen, yaml)
+    return merged, chain
 
 
 def _norm_url(url: str) -> str:
@@ -982,11 +1028,11 @@ def check_friend_wiring(steps: list[dict], wf: dict) -> None:
 
 
 def capture_config(src: Path, dest: Path) -> list[dict]:
-    """Write the config a roast runs from.  A plain config is copied verbatim.  One with a
-    top-level `base: <path>` holds only its differences from that base: it is merged over
-    the base (recursively, bases may have bases) and the self-contained result is captured,
-    so the roast never depends on the base file changing later.  Returns the base chain."""
-    if not re.search(r"^base:", src.read_text(), re.M):
+    """Write the config a roast runs from.  A plain config is copied verbatim.  One with
+    `base:` (top-level or nested, string or list) is merged recursively over its bases and
+    the self-contained result is captured, so the roast never depends on base files changing
+    later.  Returns the resolved bases."""
+    if not re.search(r"^\s*base\s*:", src.read_text(), re.M):
         shutil.copy2(src, dest)
         return []
     try:
@@ -994,6 +1040,9 @@ def capture_config(src: Path, dest: Path) -> list[dict]:
     except ImportError:
         die(f"{src} has a `base:` key; capturing a layered config needs PyYAML")
     merged, chain = _load_layered_config(src)
+    if not chain:
+        shutil.copy2(src, dest)
+        return []
     header = (f"# Captured by `roast new`: {src} merged over "
               + " <- ".join(b["source"] for b in reversed(chain))
               + ".\n# Comments are not carried over; read the sources for them.\n")
