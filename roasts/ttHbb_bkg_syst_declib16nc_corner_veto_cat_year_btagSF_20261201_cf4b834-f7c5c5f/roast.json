@@ -416,8 +416,19 @@
       "event": "publish",
       "host": "cmslpc",
       "ok": true
+    },
+    {
+      "ts": "2026-12-04 13:49:48",
+      "event": "archive",
+      "host": "cmslpc",
+      "ok": true
     }
   ],
   "notes": "",
-  "category": "ttHbb_bkg_syst"
+  "category": "ttHbb_bkg_syst",
+  "archive": {
+    "eos": "root://cmseos.fnal.gov//store/user/algomez/HH4b_prod/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f",
+    "ts": "2026-12-04 13:49:48",
+    "ok": true
+  }
 }
