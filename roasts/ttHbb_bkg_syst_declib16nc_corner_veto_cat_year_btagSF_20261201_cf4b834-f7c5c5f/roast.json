@@ -1,0 +1,423 @@
+{
+  "id": "ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f",
+  "label": "ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF",
+  "analysis": "ttHbb",
+  "created": "2026-12-01 16:13:21",
+  "owner": "Alejandro Gomez",
+  "barista": {
+    "sha": "cf4b8342b95a5e2564e667b0bd9ca98d9c670b26",
+    "origin": "ssh://git@gitlab.cern.ch:7999/cms-cmu/barista.git",
+    "web": "https://gitlab.cern.ch/cms-cmu/barista"
+  },
+  "coffea4bees": {
+    "sha": "f7c5c5fa3a893cf6fc04a67d8e068b3471d1a185",
+    "origin": "ssh://git@gitlab.cern.ch:7999/cms-cmu/coffea4bees.git",
+    "web": "https://gitlab.cern.ch/cms-cmu/coffea4bees"
+  },
+  "config": {
+    "source": "coffea4bees/workflows/config/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF.yml",
+    "captured": "config.yml",
+    "sha256": "45c3c8462714d8f1c7e5512615cb6c5559d91c92ecbeb548d02b9e46021ad8da",
+    "base": [
+      {
+        "source": "coffea4bees/workflows/config/ttHbb_bkg_syst_declib16nc.yml",
+        "sha256": "4821efa00bc375bb1e6b775023493ad072e86d0dbd65921bf24a6aac9e962981"
+      }
+    ],
+    "validation": {
+      "valid": true,
+      "errors": 0,
+      "warnings": 10,
+      "infos": 1
+    }
+  },
+  "inputs": {
+    "upstream": [
+      {
+        "id": "declib16nc_run2_20261003_3ab8302-b2d2dec",
+        "barista": "3ab83026785c9e59203bb5d9fa426e83a828786d",
+        "coffea4bees": "b2d2dec126049807fe4bacb340b34f09022dc49b",
+        "eos": "root://cmseos.fnal.gov//store/user/jda102/HH4b_prod/declib16nc_run2_20261003_3ab8302-b2d2dec",
+        "archived": true
+      },
+      {
+        "id": "ttHbb_stat_only_corner_veto_cat_year_btagSF_20261130_cbedac5-736837a",
+        "barista": "cbedac5bdac7e600c6f5ec951861f32abee4085d",
+        "coffea4bees": "736837a3ee3a93d990588b3b8f2df9b27dbaee6f",
+        "eos": "root://cmseos.fnal.gov//store/user/algomez/HH4b_prod/ttHbb_stat_only_corner_veto_cat_year_btagSF_20261130_cbedac5-736837a",
+        "archived": true
+      },
+      {
+        "id": "mixeddata_run2_20260927_c39c264-0ce4d59",
+        "barista": "c39c264132cecf172f8266c7917a24ccc0ae9eb0",
+        "coffea4bees": "0ce4d592ed826ea9587e517bd233482e9004c4ad",
+        "eos": "root://cmseos.fnal.gov//store/user/jda102/HH4b_prod/mixeddata_run2_20260927_c39c264-0ce4d59",
+        "archived": true
+      }
+    ],
+    "refs": {
+      "mixeddata_all": {
+        "url": "{roast:declib}/handoff/synthetic_data_lib16nc_multijet.yml",
+        "roast": "declib16nc_run2_20261003_3ab8302-b2d2dec"
+      },
+      "ttbar_psdata": {
+        "url": "{roast:mixeddata}/handoff/ttbar_PSData.yml",
+        "roast": "mixeddata_run2_20260927_c39c264-0ce4d59"
+      },
+      "jcm_hists": {
+        "url": "root://cmseos.fnal.gov//store/user/algomez/HH4b_prod/ttHbb_stat_only_corner_veto_cat_year_btagSF_20261130_cbedac5-736837a/output/ttHbb/PhaseB_1_computeJCM/histAll_NoJCM.coffea",
+        "roast": "ttHbb_stat_only_corner_veto_cat_year_btagSF_20261130_cbedac5-736837a"
+      },
+      "nominal_hists": {
+        "url": "root://cmseos.fnal.gov//store/user/algomez/HH4b_prod/ttHbb_stat_only_corner_veto_cat_year_btagSF_20261130_cbedac5-736837a/output/ttHbb/PhaseF_1_analysis/histAll_ttHbb_stat_only_corner_veto_cat_year_btagSF.coffea",
+        "roast": "ttHbb_stat_only_corner_veto_cat_year_btagSF_20261130_cbedac5-736837a"
+      },
+      "classifier_inputs": {
+        "url": "{roast:nominal}/handoff/classifier_inputs_{roast:nominal:id}.json",
+        "roast": "ttHbb_stat_only_corner_veto_cat_year_btagSF_20261130_cbedac5-736837a"
+      },
+      "SvB": {
+        "url": "{roast:nominal}/friend/SvB_ttHbb_stitched/result.json@@analysis.0.merged",
+        "roast": "ttHbb_stat_only_corner_veto_cat_year_btagSF_20261130_cbedac5-736837a"
+      },
+      "SvB_model": {
+        "url": "{roast:nominal}/classifier/SvB_ttHbb_stitched/result.json",
+        "roast": "ttHbb_stat_only_corner_veto_cat_year_btagSF_20261130_cbedac5-736837a"
+      },
+      "SvB_MA": {
+        "url": "{roast:nominal}/friend/SvB_MA_ttHbb_stitched/result.json@@analysis.0.merged",
+        "roast": "ttHbb_stat_only_corner_veto_cat_year_btagSF_20261130_cbedac5-736837a"
+      },
+      "SvB_MA_model": {
+        "url": "{roast:nominal}/classifier/SvB_MA_ttHbb_stitched/result.json",
+        "roast": "ttHbb_stat_only_corner_veto_cat_year_btagSF_20261130_cbedac5-736837a"
+      }
+    }
+  },
+  "user_paths": {
+    "eos_prod": "root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod",
+    "web_prod": "root://eosuser.cern.ch//eos/user/a/algomez/www/ttHbb/prod"
+  },
+  "steps": [
+    {
+      "name": "BKG_AB",
+      "host": "cmslpc",
+      "snakefile": "coffea4bees/workflows/Snakefile_bkg_syst_AB.smk",
+      "targets": "",
+      "extra": "",
+      "runs": [
+        {
+          "ts": "2026-12-01 16:17:49",
+          "cores": 4,
+          "extra": "-n",
+          "user_extra": "",
+          "targets": "",
+          "dry_run": true,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_cf4b834-f7c5c5f_BKG_AB",
+          "ssh": "algomez@cmslpc347.fnal.gov",
+          "config_sha256": "45c3c8462714"
+        },
+        {
+          "ts": "2026-12-01 16:20:36",
+          "cores": 4,
+          "extra": "",
+          "user_extra": "",
+          "targets": "",
+          "dry_run": false,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_cf4b834-f7c5c5f_BKG_AB",
+          "ssh": "algomez@cmslpc347.fnal.gov",
+          "config_sha256": "45c3c8462714"
+        }
+      ]
+    },
+    {
+      "name": "BKG_C",
+      "host": "nautilus",
+      "snakefile": "coffea4bees/workflows/Snakefile_bkg_syst_C.smk",
+      "targets": "",
+      "extra": "",
+      "runs": [
+        {
+          "ts": "2026-12-01 19:23:19",
+          "cores": 16,
+          "extra": "",
+          "targets": "",
+          "dry_run": false,
+          "test": false,
+          "resume": false,
+          "job_name": "roast-tthbb-bkg-syst-declib16nc-corner-ve-3e7477-bkg-c",
+          "namespace": "cms-cmu",
+          "config_sha256": "45c3c8462714"
+        }
+      ]
+    },
+    {
+      "name": "BKG_C4",
+      "host": "cmslpc",
+      "snakefile": "coffea4bees/workflows/Snakefile_bkg_syst_C_4_closure.smk",
+      "targets": "",
+      "extra": "",
+      "runs": [
+        {
+          "ts": "2026-12-02 05:33:09",
+          "cores": 4,
+          "extra": "",
+          "user_extra": "",
+          "targets": "",
+          "dry_run": false,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_cf4b834-f7c5c5f_BKG_C4",
+          "ssh": "algomez@cmslpc347.fnal.gov",
+          "config_sha256": "45c3c8462714"
+        }
+      ]
+    },
+    {
+      "name": "BKG_C4",
+      "host": "cmslpc",
+      "snakefile": "coffea4bees/workflows/Snakefile_bkg_syst_C_4_closure.smk",
+      "targets": "",
+      "extra": ""
+    },
+    {
+      "name": "BKG_F",
+      "host": "cmslpc",
+      "snakefile": "coffea4bees/workflows/Snakefile_bkg_syst_F.smk",
+      "targets": "",
+      "extra": "",
+      "runs": [
+        {
+          "ts": "2026-12-02 06:03:56",
+          "cores": 4,
+          "extra": "",
+          "user_extra": "",
+          "targets": "",
+          "dry_run": false,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_cf4b834-f7c5c5f_BKG_F",
+          "ssh": "algomez@cmslpc347.fnal.gov",
+          "config_sha256": "45c3c8462714"
+        },
+        {
+          "ts": "2026-12-04 12:04:03",
+          "cores": 4,
+          "extra": "--config max_basis=10 -n",
+          "user_extra": "--config max_basis=10",
+          "targets": "",
+          "dry_run": true,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_cf4b834-f7c5c5f_BKG_F",
+          "ssh": "algomez@cmslpc347.fnal.gov",
+          "config_sha256": "45c3c8462714"
+        },
+        {
+          "ts": "2026-12-04 12:05:40",
+          "cores": 4,
+          "extra": "--config roast_id=ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f eos_prod=root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod web_prod=root://eosuser.cern.ch//eos/user/a/algomez/www/ttHbb/prod max_basis=10 -n",
+          "user_extra": "--config roast_id=ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f eos_prod=root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod web_prod=root://eosuser.cern.ch//eos/user/a/algomez/www/ttHbb/prod max_basis=10",
+          "targets": "",
+          "dry_run": true,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_cf4b834-f7c5c5f_BKG_F",
+          "ssh": "algomez@cmslpc347.fnal.gov",
+          "config_sha256": "45c3c8462714"
+        },
+        {
+          "ts": "2026-12-04 12:06:29",
+          "cores": 4,
+          "extra": "--config roast_id=ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f eos_prod=root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod web_prod=root://eosuser.cern.ch//eos/user/a/algomez/www/ttHbb/prod max_basis=10",
+          "user_extra": "--config roast_id=ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f eos_prod=root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod web_prod=root://eosuser.cern.ch//eos/user/a/algomez/www/ttHbb/prod max_basis=10",
+          "targets": "",
+          "dry_run": false,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_cf4b834-f7c5c5f_BKG_F",
+          "ssh": "algomez@cmslpc347.fnal.gov",
+          "config_sha256": "45c3c8462714"
+        }
+      ]
+    }
+  ],
+  "hosts": {
+    "cmslpc": {
+      "checkout": "/uscms_data/d3/algomez/ttHbb/prod/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/barista",
+      "ssh": "algomez@cmslpc347.fnal.gov",
+      "checked_out": "2026-12-01 16:14:28"
+    },
+    "nautilus": {
+      "checkout": "/workspace/users/algomez/prod/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/barista",
+      "checked_out": "2026-12-01 16:15:29"
+    }
+  },
+  "publish": {
+    "eos": "/eos/user/a/algomez/www/ttHbb/prod/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f",
+    "url": "https://plotsalgomez.webtest.cern.ch/ttHbb/prod/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/",
+    "ts": "2026-12-04 13:21:54",
+    "ok": true,
+    "pages": [
+      "logs/BKG_AB_rulegraph.svg",
+      "logs/BKG_AB_summary.txt",
+      "logs/BKG_C4_rulegraph.svg",
+      "logs/BKG_C4_summary.txt",
+      "logs/BKG_C_summary.txt",
+      "logs/BKG_F_rulegraph.svg",
+      "logs/BKG_F_summary.txt",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_A_3_process_subsamples/validation/plots/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_A_3_process_subsamples/validation/plots_noFvT/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_B_1_computeJCM/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_B_1_computeJCM/test_v0_closure/plots/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_4_closure/cutflow_FvT_closure.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_4_closure/plots_FvT_closure/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_4_closure/plots_ttbar3b_MC_vs_d3/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_4_closure/plots_ttbar_MC_vs_d3/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_4_closure/ttbar_MC_vs_d3_cutflow.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_0/plots/analyze/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_0/plots/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_0/training_summary.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_0/yields.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_1/plots/analyze/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_1/plots/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_1/yields.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_10/plots/analyze/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_10/plots/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_10/yields.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_11/plots/analyze/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_11/plots/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_11/yields.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_12/plots/analyze/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_12/plots/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_12/yields.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_13/plots/analyze/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_13/plots/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_13/yields.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_14/plots/analyze/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_14/plots/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_14/yields.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_15/plots/analyze/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_15/plots/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_15/yields.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_2/plots/analyze/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_2/plots/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_2/yields.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_3/plots/analyze/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_3/plots/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_3/yields.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_4/plots/analyze/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_4/plots/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_4/yields.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_5/plots/analyze/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_5/plots/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_5/yields.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_6/plots/analyze/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_6/plots/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_6/yields.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_7/plots/analyze/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_7/plots/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_7/yields.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_8/plots/analyze/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_8/plots/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_8/yields.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_9/plots/analyze/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_9/plots/index.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/models/mix_9/yields.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_C_FvT/training_summary.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_F_1_analysis/hist_crosscheck_bkg_syst_F_1.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_F_1_analysis/plots/gallery.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_F_2_run_two_stage_closure/closure_summary.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_F_2_run_two_stage_closure/summary_SvB.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_F_2_run_two_stage_closure/summary_SvB_MA.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_F_3_stats/stat_analysis_rebin15/summary.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_F_3_stats/stat_analysis_rebin20/summary.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_F_3_stats/summary.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_F_4_stats_mixeddata/stat_analysis_unblinded_mixeddata_rebin15/summary.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_F_4_stats_mixeddata/stat_analysis_unblinded_mixeddata_rebin20/summary.html",
+      "output/ttHbb_bkg_syst_declib16nc_corner_veto_cat_year_btagSF_20261201_cf4b834-f7c5c5f/bkg_syst_F_4_stats_mixeddata/summary.html"
+    ]
+  },
+  "history": [
+    {
+      "ts": "2026-12-01 16:13:21",
+      "event": "new"
+    },
+    {
+      "ts": "2026-12-01 16:14:28",
+      "event": "checkout",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-01 16:15:29",
+      "event": "checkout",
+      "host": "nautilus"
+    },
+    {
+      "ts": "2026-12-01 16:17:49",
+      "event": "submit",
+      "step": "BKG_AB",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-01 16:20:36",
+      "event": "submit",
+      "step": "BKG_AB",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-01 19:23:19",
+      "event": "submit",
+      "step": "BKG_C",
+      "host": "nautilus"
+    },
+    {
+      "ts": "2026-12-02 05:33:09",
+      "event": "submit",
+      "step": "BKG_C4",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-02 06:03:56",
+      "event": "submit",
+      "step": "BKG_F",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-02 08:02:17",
+      "event": "publish",
+      "host": "cmslpc",
+      "ok": true
+    },
+    {
+      "ts": "2026-12-04 12:04:03",
+      "event": "submit",
+      "step": "BKG_F",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-04 12:05:40",
+      "event": "submit",
+      "step": "BKG_F",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-04 12:06:29",
+      "event": "submit",
+      "step": "BKG_F",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-04 13:21:54",
+      "event": "publish",
+      "host": "cmslpc",
+      "ok": true
+    }
+  ],
+  "notes": "",
+  "category": "ttHbb_bkg_syst"
+}
