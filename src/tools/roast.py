@@ -784,32 +784,30 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def _config_layering_mod():
+    tools_dir = str(Path(__file__).resolve().parent)
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import config_layering
+    return config_layering
+
+
 def _merge_config(base: dict, over: dict) -> dict:
-    """Recursive dict merge, `over` winning; lists and scalars are replaced.
-    Same semantics as snakemake's own merge of repeated --configfile, so a layered config
-    run by hand as `--configfile <base> --configfile <file>` sees what the roast captured."""
-    out = dict(base)
-    for k, v in over.items():
-        out[k] = _merge_config(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
-    return out
+    """Delegate dict + module-keyed list merge to `src/tools/config_layering.py`."""
+    return _config_layering_mod().merge_config(base, over)
 
 
 def _load_layered_config(path: Path, seen: tuple = ()) -> tuple[dict, list[dict]]:
-    """Load a workflow config and the chain of `base:` configs under it.
+    """Load a workflow config and the tree of `base:` configs under it (top-level and nested).
     Returns the merged dict and the bases, innermost first, as [{source, sha256}]."""
-    import yaml     # only layered configs need it; roast is otherwise stdlib (see CI job code_roast_barista)
-    if path.resolve() in seen:
-        die(f"config base cycle: {' -> '.join(str(p) for p in (*seen, path))}")
-    with open(path) as f:
-        cfg = yaml.safe_load(f) or {}
-    base = cfg.pop("base", None)
-    if base is None:
-        return cfg, []
-    base_path = ROOT / base      # relative to the barista root, like every other path in these configs
-    if not base_path.exists():
-        die(f"{path}: base config {base} not found")
-    merged, chain = _load_layered_config(base_path, (*seen, path.resolve()))
-    return _merge_config(merged, cfg), [*chain, {"source": str(base), "sha256": sha256_file(base_path)}]
+    cl = _config_layering_mod()
+    try:
+        merged, chain = cl.resolve_layered_config(path, ROOT, seen=seen)
+    except ImportError as e:
+        die(f"{path}: PyYAML is required to load layered configs ({e})")
+    except (FileNotFoundError, ValueError) as e:
+        die(str(e))
+    return merged, [{"source": b["source"], "sha256": b["sha256"]} for b in chain]
 
 
 def _norm_url(url: str) -> str:
@@ -982,11 +980,11 @@ def check_friend_wiring(steps: list[dict], wf: dict) -> None:
 
 
 def capture_config(src: Path, dest: Path) -> list[dict]:
-    """Write the config a roast runs from.  A plain config is copied verbatim.  One with a
-    top-level `base: <path>` holds only its differences from that base: it is merged over
-    the base (recursively, bases may have bases) and the self-contained result is captured,
-    so the roast never depends on the base file changing later.  Returns the base chain."""
-    if not re.search(r"^base:", src.read_text(), re.M):
+    """Write the config a roast runs from.  A plain config is copied verbatim.  One with
+    `base:` (top-level or nested, string or list) is merged recursively over its bases and
+    the self-contained result is captured, so the roast never depends on base files changing
+    later.  Returns the resolved bases."""
+    if not re.search(r"^\s*base\s*:", src.read_text(), re.M):
         shutil.copy2(src, dest)
         return []
     try:
@@ -994,6 +992,9 @@ def capture_config(src: Path, dest: Path) -> list[dict]:
     except ImportError:
         die(f"{src} has a `base:` key; capturing a layered config needs PyYAML")
     merged, chain = _load_layered_config(src)
+    if not chain:
+        shutil.copy2(src, dest)
+        return []
     header = (f"# Captured by `roast new`: {src} merged over "
               + " <- ".join(b["source"] for b in reversed(chain))
               + ".\n# Comments are not carried over; read the sources for them.\n")

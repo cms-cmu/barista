@@ -549,6 +549,77 @@ class TestCaptureConfig(unittest.TestCase):
         with self.assertRaises(SystemExit):
             roast.capture_config(src, self.tmp / "out.yml")
 
+    @unittest.skipIf(yaml is None, "PyYAML not installed")
+    def test_multi_base_list_merges_left_to_right(self):
+        self.write("a.yml", "x: 1\ny: 1\nnested:\n  k1: from_a\n  k2: from_a\n")
+        self.write("b.yml", "y: 2\nz: 2\nnested:\n  k2: from_b\n")
+        src = self.write("top.yml", "base:\n  - a.yml\n  - b.yml\nz: 3\n")
+        chain = roast.capture_config(src, self.tmp / "out.yml")
+        self.assertEqual([b["source"] for b in chain], ["a.yml", "b.yml"])
+        got = yaml.safe_load((self.tmp / "out.yml").read_text())
+        self.assertEqual(got, {"x": 1, "y": 2, "z": 3, "nested": {"k1": "from_a", "k2": "from_b"}})
+
+    @unittest.skipIf(yaml is None, "PyYAML not installed")
+    def test_nested_section_base_is_flattened(self):
+        self.write("ana.yml", "processor: p.py\nconfig:\n  apply_JCM: true\n  blind: true\n")
+        self.write("extra.yml", "config:\n  blind: false\n  tag: v2\n")
+        src = self.write("top.yml", "label: test\nanalysis_config:\n  base:\n    - ana.yml\n    - extra.yml\n  config:\n    tag: v3\n")
+        chain = roast.capture_config(src, self.tmp / "out.yml")
+        self.assertEqual([b["source"] for b in chain], ["ana.yml", "extra.yml"])
+        got = yaml.safe_load((self.tmp / "out.yml").read_text())
+        self.assertEqual(got["label"], "test")
+        self.assertEqual(got["analysis_config"], {
+            "processor": "p.py",
+            "config": {"apply_JCM": True, "blind": False, "tag": "v3"},
+        })
+
+    @unittest.skipIf(yaml is None, "PyYAML not installed")
+    def test_nested_base_cycle_is_an_error(self):
+        self.write("a.yml", "sub:\n  base: b.yml\n")
+        src = self.write("b.yml", "base: a.yml\n")
+        with self.assertRaises(SystemExit):
+            roast.capture_config(src, self.tmp / "out.yml")
+
+    @unittest.skipIf(yaml is None, "PyYAML not installed")
+    def test_module_keyed_list_merges_by_module_name(self):
+        self.write("base.yml", (
+            "classifier_setting:\n"
+            "  - module: ml.DataLoader\n"
+            "    option:\n"
+            "      - num_workers: 2\n"
+            "  - module: ROOT\n"
+            "    option:\n"
+            "      - friend_allow_missing: false\n"
+            "  - module: HCR.InputBranch\n"
+            "    option:\n"
+            "      - feature_ancillary: [xW, year]\n"
+        ))
+        src = self.write("over.yml", (
+            "base: base.yml\n"
+            "classifier_setting:\n"
+            "  - module: HCR.InputBranch\n"
+            "    option:\n"
+            "      - feature_ancillary: [xW, year_UL18]\n"
+        ))
+        roast.capture_config(src, self.tmp / "out.yml")
+        got = yaml.safe_load((self.tmp / "out.yml").read_text())
+        self.assertEqual(
+            [m["module"] for m in got["classifier_setting"]],
+            ["ml.DataLoader", "ROOT", "HCR.InputBranch"],
+        )
+        self.assertEqual(got["classifier_setting"][0]["option"], [{"num_workers": 2}])
+        self.assertEqual(got["classifier_setting"][2]["option"], [{"feature_ancillary": ["xW", "year_UL18"]}])
+
+    @unittest.skipIf(yaml is None, "PyYAML not installed")
+    def test_track_blame_records_winning_source(self):
+        self.write("base.yml", "a: 1\nb: 1\n")
+        src = self.write("child.yml", "base: base.yml\nb: 2\n")
+        cl = roast._config_layering_mod()
+        merged, _, blame = cl.resolve_layered_config(src, self.tmp, track_blame=True)
+        self.assertEqual(merged, {"a": 1, "b": 2})
+        self.assertEqual(blame["a"], "base.yml")
+        self.assertEqual(blame["b"], "child.yml")
+
 
 class TestCheckInputs(unittest.TestCase):
     """A dependent roast (e.g. mixed-data production reading the nominal's FvT) names what it reads
