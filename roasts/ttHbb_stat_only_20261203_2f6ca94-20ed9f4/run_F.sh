@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# roast ttHbb_stat_only_20261203_2f6ca94-20ed9f4 step F -- generated 2026-12-04 09:38:44
+# roast ttHbb_stat_only_20261203_2f6ca94-20ed9f4 step F -- generated 2026-12-04 13:14:22
 # Everything lives in main() so bash parses the whole file before executing: a later
 # regeneration of this script cannot derail a run that is already in progress.
 main() {
@@ -28,19 +28,19 @@ elif [ -s "$HOME/.kube/config" ]; then
     export KUBECONFIG="$HOME/.kube/config"
 fi
 command -v voms-proxy-info >/dev/null && voms-proxy-info --file proxy/x509_proxy --timeleft 2>/dev/null | sed 's/^/=== proxy seconds left: /' | tee -a "$LOG"
-./run_container snakemake -s coffea4bees/workflows/Snakefile_PhaseF.smk --configfile roasts/ttHbb_stat_only_20261203_2f6ca94-20ed9f4/config.yml --cores 4 --jobs 4 --printshellcmds --config roast_id=ttHbb_stat_only_20261203_2f6ca94-20ed9f4 eos_prod=root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod web_prod=root://eosuser.cern.ch//eos/user/a/algomez/www/ttHbb/prod --unlock || true
+
 # 1. Capture visual rulegraph before execution
 echo "=== generating rulegraph SVG ===" | tee -a "$LOG"
-./run_container snakemake --rulegraph -s coffea4bees/workflows/Snakefile_PhaseF.smk --configfile roasts/ttHbb_stat_only_20261203_2f6ca94-20ed9f4/config.yml --config roast_id=ttHbb_stat_only_20261203_2f6ca94-20ed9f4 eos_prod=root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod web_prod=root://eosuser.cern.ch//eos/user/a/algomez/www/ttHbb/prod 2>/dev/null | sed -n '/^digraph /,$p' | dot -Tsvg > "logs/F_rulegraph.svg" 2>/dev/null || true
+./run_container snakemake --rulegraph -s coffea4bees/workflows/Snakefile_PhaseF.smk all_analysis --configfile roasts/ttHbb_stat_only_20261203_2f6ca94-20ed9f4/config.yml --config roast_id=ttHbb_stat_only_20261203_2f6ca94-20ed9f4 eos_prod=root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod web_prod=root://eosuser.cern.ch//eos/user/a/algomez/www/ttHbb/prod 2>/dev/null | sed -n '/^digraph /,$p' | dot -Tsvg > "logs/F_rulegraph.svg" 2>/dev/null || true
 # 2. Run workflow
-./run_container snakemake -s coffea4bees/workflows/Snakefile_PhaseF.smk --configfile roasts/ttHbb_stat_only_20261203_2f6ca94-20ed9f4/config.yml --cores 4 --jobs 4 --printshellcmds --config roast_id=ttHbb_stat_only_20261203_2f6ca94-20ed9f4 eos_prod=root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod web_prod=root://eosuser.cern.ch//eos/user/a/algomez/www/ttHbb/prod --rerun-incomplete 2>&1 | tee -a "$LOG"
+./run_container snakemake -s coffea4bees/workflows/Snakefile_PhaseF.smk all_analysis --configfile roasts/ttHbb_stat_only_20261203_2f6ca94-20ed9f4/config.yml --cores 4 --jobs 4 --printshellcmds --config roast_id=ttHbb_stat_only_20261203_2f6ca94-20ed9f4 eos_prod=root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod web_prod=root://eosuser.cern.ch//eos/user/a/algomez/www/ttHbb/prod 2>&1 | tee -a "$LOG"
 RC=${PIPESTATUS[0]}
 echo "=== roast ttHbb_stat_only_20261203_2f6ca94-20ed9f4 step F exit $RC $(date) ===" | tee -a "$LOG"
 echo "$RC" > "$EXIT"
 if [ "$RC" = "0" ]; then
     # 3. Capture snakemake execution summary on success
     echo "=== generating snakemake execution summary ===" | tee -a "$LOG"
-    ./run_container snakemake --summary -s coffea4bees/workflows/Snakefile_PhaseF.smk --configfile roasts/ttHbb_stat_only_20261203_2f6ca94-20ed9f4/config.yml --config roast_id=ttHbb_stat_only_20261203_2f6ca94-20ed9f4 eos_prod=root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod web_prod=root://eosuser.cern.ch//eos/user/a/algomez/www/ttHbb/prod > "logs/F_summary.txt" 2>/dev/null || true
+    ./run_container snakemake --summary -s coffea4bees/workflows/Snakefile_PhaseF.smk all_analysis --configfile roasts/ttHbb_stat_only_20261203_2f6ca94-20ed9f4/config.yml --config roast_id=ttHbb_stat_only_20261203_2f6ca94-20ed9f4 eos_prod=root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod web_prod=root://eosuser.cern.ch//eos/user/a/algomez/www/ttHbb/prod > "logs/F_summary.txt" 2>/dev/null || true
 fi
 if [ "$RC" != "0" ]; then
     echo "step F FAILED (rc=$RC). Shell kept open for inspection; exit to close."

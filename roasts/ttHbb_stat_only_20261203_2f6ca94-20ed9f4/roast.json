@@ -10,7 +10,7 @@
     "web": "https://gitlab.cern.ch/cms-cmu/barista"
   },
   "coffea4bees": {
-    "sha": "20ed9f421597dc80bdc92b35ada5911ac40b43e8",
+    "sha": "a4835d71e4a51d8fe259c2c7c19faa20566a3ce9",
     "origin": "ssh://git@gitlab.cern.ch:7999/cms-cmu/coffea4bees.git",
     "web": "https://gitlab.cern.ch/cms-cmu/coffea4bees"
   },
@@ -230,6 +230,58 @@
           "window": "ttHbb_stat_only_2f6ca94-20ed9f4_F",
           "ssh": "algomez@cmslpc363.fnal.gov",
           "config_sha256": "91e8cda0fbcb"
+        },
+        {
+          "ts": "2026-12-04 12:46:02",
+          "cores": 4,
+          "extra": "-n",
+          "user_extra": "",
+          "targets": "all_analysis",
+          "dry_run": true,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_stat_only_2f6ca94-20ed9f4_F",
+          "ssh": "algomez@cmslpc301.fnal.gov",
+          "config_sha256": "91e8cda0fbcb"
+        },
+        {
+          "ts": "2026-12-04 12:46:56",
+          "cores": 4,
+          "extra": "-n",
+          "user_extra": "",
+          "targets": "all_analysis",
+          "dry_run": true,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_stat_only_2f6ca94-20ed9f4_F",
+          "ssh": "algomez@cmslpc301.fnal.gov",
+          "config_sha256": "91e8cda0fbcb"
+        },
+        {
+          "ts": "2026-12-04 12:47:38",
+          "cores": 4,
+          "extra": "",
+          "user_extra": "",
+          "targets": "all_analysis",
+          "dry_run": false,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_stat_only_2f6ca94-20ed9f4_F",
+          "ssh": "algomez@cmslpc301.fnal.gov",
+          "config_sha256": "91e8cda0fbcb"
+        },
+        {
+          "ts": "2026-12-04 13:14:24",
+          "cores": 4,
+          "extra": "",
+          "user_extra": "",
+          "targets": "all_analysis",
+          "dry_run": false,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_stat_only_2f6ca94-20ed9f4_F",
+          "ssh": "algomez@cmslpc301.fnal.gov",
+          "config_sha256": "91e8cda0fbcb"
         }
       ]
     }
@@ -237,8 +289,8 @@
   "hosts": {
     "cmslpc": {
       "checkout": "/uscms_data/d3/algomez/ttHbb/prod/ttHbb_stat_only_20261203_2f6ca94-20ed9f4/barista",
-      "ssh": "algomez@cmslpc363.fnal.gov",
-      "checked_out": "2026-12-03 18:13:32"
+      "ssh": "algomez@cmslpc301.fnal.gov",
+      "checked_out": "2026-12-04 12:45:42"
     },
     "nautilus": {
       "checkout": "/workspace/users/algomez/prod/ttHbb_stat_only_20261203_2f6ca94-20ed9f4/barista",
@@ -248,7 +300,7 @@
   "publish": {
     "eos": "/eos/user/a/algomez/www/ttHbb/prod/ttHbb_stat_only_20261203_2f6ca94-20ed9f4",
     "url": "https://plotsalgomez.webtest.cern.ch/ttHbb/prod/ttHbb_stat_only_20261203_2f6ca94-20ed9f4/",
-    "ts": "2026-12-04 10:07:06",
+    "ts": "2026-12-04 14:03:38",
     "ok": true,
     "pages": [
       "logs/B_rulegraph.svg",
@@ -402,13 +454,54 @@
       "event": "archive",
       "host": "cmslpc",
       "ok": true
+    },
+    {
+      "ts": "2026-12-04 12:45:42",
+      "event": "checkout",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-04 12:46:02",
+      "event": "submit",
+      "step": "F",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-04 12:46:56",
+      "event": "submit",
+      "step": "F",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-04 12:47:38",
+      "event": "submit",
+      "step": "F",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-04 13:14:24",
+      "event": "submit",
+      "step": "F",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-04 14:03:38",
+      "event": "publish",
+      "host": "cmslpc",
+      "ok": true
+    },
+    {
+      "ts": "2026-12-04 14:03:53",
+      "event": "archive",
+      "host": "cmslpc",
+      "ok": true
     }
   ],
   "notes": "",
   "category": "",
   "archive": {
     "eos": "root://cmseos.fnal.gov//store/user/algomez/HH4b_prod/ttHbb_stat_only_20261203_2f6ca94-20ed9f4",
-    "ts": "2026-12-04 10:07:44",
+    "ts": "2026-12-04 14:03:53",
     "ok": true
   }
 }
