@@ -262,6 +262,10 @@ def audit_schema_and_typos(cfg: dict, issues: list[Issue]) -> None:
         "make_combine_inputs", "known_counts_test", "test_chunksize",
         "trigger_weights", "svb_ma", "multijet", "subsamples", "fvt_closure_plots",
         "metadata_friends", "skim_registry", "output_file", "output_dir",
+        "years", "publish_base", "dataset_location", "weights_file",
+        "phase_f_output_path", "phase_f_label", "fvt_train_workflow",
+        "fvt_eval_workflow", "phase_e_fvt", "known_counts_systematics",
+        "signal_datasets", "syst_groups", "processor",
     }
     for k in cfg.keys():
         if k not in expected_top_keys:
