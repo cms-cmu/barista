@@ -61,6 +61,11 @@ def main():
             res_file = locate_or_fetch_result_json(sub)
             if res_file:
                 break
+    if not res_file:
+        for sub in sorted(p for p in models_dir.iterdir() if p.is_dir()):
+            res_file = locate_or_fetch_result_json(sub)
+            if res_file:
+                break
 
     if not res_file:
         if args.allow_missing:

@@ -77,7 +77,7 @@ def split_workflow(wf: dict, name: str, overrides: dict, template_str: str = "")
     return wf, out_dir
 
 
-def combine(split_dirs: list[str]) -> str:
+def combine(split_dirs: list[str], output_dir: str | None = None) -> str:
     """Sum the split friend trees into ``<output>/result.json``; return its path."""
     import json
     import logging
@@ -90,10 +90,13 @@ def combine(split_dirs: list[str]) -> str:
     from src.utils.json import DefaultEncoder
 
     split_dirs = [d.rstrip("/") for d in split_dirs]
-    bases = {posixpath.dirname(d) for d in split_dirs}
-    if len(bases) != 1 or not all(posixpath.basename(d).startswith(SPLIT_PREFIX) for d in split_dirs):
-        raise ValueError(f"split outputs must be <output>/{SPLIT_PREFIX}<name> of one output: {split_dirs}")
-    base = bases.pop()
+    if output_dir is not None:
+        base = output_dir.rstrip("/")
+    else:
+        bases = {posixpath.dirname(d) for d in split_dirs}
+        if len(bases) != 1 or not all(posixpath.basename(d).startswith(SPLIT_PREFIX) for d in split_dirs):
+            raise ValueError(f"split outputs must be <output>/{SPLIT_PREFIX}<name> of one output: {split_dirs}")
+        base = bases.pop()
 
     results, friends = [], []
     for d in split_dirs:
@@ -122,10 +125,12 @@ def combine(split_dirs: list[str]) -> str:
 
 
 if __name__ == "__main__":
+    import argparse
     import logging
-    import sys
 
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    if len(sys.argv) < 2:
-        sys.exit("usage: python -m src.classifier.workflow.eval_splits <split output dir> ...")
-    print(combine(sys.argv[1:]))
+    parser = argparse.ArgumentParser(description="Combine split evaluation friend trees.")
+    parser.add_argument("split_dirs", nargs="+", help="Split output directories containing result.json")
+    parser.add_argument("--output", "-o", default=None, help="Target output directory for combined result.json")
+    args = parser.parse_args()
+    print(combine(args.split_dirs, output_dir=args.output))
