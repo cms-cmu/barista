@@ -17,13 +17,13 @@ default-resources:
   - "cpu=1"
 
 set-threads:
-  train: 4
-  evaluate: 2
+  train: 10
+  evaluate: 4
 
 set-resources:
   train:
     gpus: 1
-    cpu: 4
+    cpu: 10
   evaluate:
     gpus: 1
-    cpu: 2
+    cpu: 4
