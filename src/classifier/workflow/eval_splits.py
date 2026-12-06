@@ -29,6 +29,110 @@ def _flag(opt) -> str | None:
     return None
 
 
+def _extract_year_eras(config: dict, common_path: str | None = None) -> dict[str, list[str]]:
+    """Extract {year: [eras]} from classifier_setting, common.yml, or config['year_eras']."""
+    import os
+    import yaml
+
+    def _from_settings(settings) -> dict[str, list[str]]:
+        for entry in settings or []:
+            if isinstance(entry, dict) and entry.get("module") == "cms.CollisionData":
+                for opt in entry.get("option") or []:
+                    if isinstance(opt, dict) and isinstance(opt.get("eras"), dict):
+                        return {str(y): [str(e) for e in es] for y, es in opt["eras"].items() if es}
+        return {}
+
+    eras = _from_settings(config.get("classifier_setting"))
+    if eras:
+        return eras
+    if common_path and os.path.exists(common_path):
+        try:
+            with open(common_path) as f:
+                common_cfg = yaml.safe_load(f) or {}
+            eras = _from_settings(common_cfg.get("setting"))
+            if eras:
+                return eras
+        except Exception:
+            pass
+    ye = config.get("year_eras")
+    if isinstance(ye, dict) and ye:
+        return {str(y): [str(e) for e in es] for y, es in ye.items() if es}
+    return {}
+
+
+def _eval_has_mc(config: dict, eval_wf_path: str | None = None) -> bool:
+    """Return True if the evaluate workflow loads MC datasets (accepts --mc-processes)."""
+    import os
+    import yaml
+
+    wf = config.get("eval_workflow")
+    if not isinstance(wf, dict) and eval_wf_path and os.path.exists(eval_wf_path):
+        try:
+            with open(eval_wf_path) as f:
+                wf = yaml.safe_load(f) or {}
+        except Exception:
+            wf = {}
+    if not isinstance(wf, dict):
+        return False
+    for ds in wf.get("dataset") or []:
+        if not isinstance(ds, dict):
+            continue
+        mod = str(ds.get("module", ""))
+        opts = [str(o) for o in (ds.get("option") or [])]
+        if any("--mc-processes" in o for o in opts):
+            return True
+        if any(tok in mod for tok in ("SvB", "ttHbb", "EvalBackground")):
+            return True
+    return False
+
+
+def default_eval_splits(
+    config: dict,
+    common_path: str | None = None,
+    eval_wf_path: str | None = None,
+    max_eras_per_split: int = 2,
+) -> dict[str, dict]:
+    """Return eval_splits for a workflow config, auto-splitting by year/era (+ MC) by default.
+
+    - Explicit ``eval_splits: {...}`` in config is returned unchanged.
+    - Explicit ``eval_splits: false`` or ``test: true`` disables splitting (returns ``{}``).
+    - Otherwise, splits detector data by year (and chunks years with >3 eras into groups of
+      ``max_eras_per_split`` using year-qualified ``year:era`` keys so splits never overlap)
+      plus one ``MC`` split when the evaluate dataset includes MC.
+    """
+    explicit = config.get("eval_splits")
+    if explicit is False:
+        return {}
+    if isinstance(explicit, dict) and explicit:
+        return explicit
+    if config.get("test", False):
+        return {}
+
+    year_eras = _extract_year_eras(config, common_path=common_path)
+    if not year_eras:
+        return {}
+
+    has_mc = _eval_has_mc(config, eval_wf_path=eval_wf_path)
+    splits: dict[str, dict] = {}
+    for year, eras in year_eras.items():
+        if len(eras) <= 3:
+            ov = {"--data-eras": [f"{year}:{e}" for e in eras]}
+            if has_mc:
+                ov["--mc-processes"] = ""
+            splits[f"y{year}"] = ov
+        else:
+            for i in range(0, len(eras), max_eras_per_split):
+                chunk = eras[i : i + max_eras_per_split]
+                tag = "_".join(chunk)
+                ov = {"--data-eras": [f"{year}:{e}" for e in chunk]}
+                if has_mc:
+                    ov["--mc-processes"] = ""
+                splits[f"y{year}_{tag}"] = ov
+    if has_mc:
+        splits["MC"] = {"--data-source": ""}
+    return splits
+
+
 def override_options(options: list, overrides: dict) -> list:
     """Replace each flag in ``overrides`` in a module option list.
 

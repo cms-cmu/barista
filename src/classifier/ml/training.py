@@ -345,28 +345,118 @@ class TrainingStage(BenchmarkStage):
 
         for epoch in range(start_epoch, self.schedule.epoch):
             epoch = epoch + 1
+            epoch_start = datetime.now()
             trainer.cleanup()
             Usage.checkpoint(self.name, f"epoch{epoch}", "optimize")
             self.model.nn.train()
-            if len(bs.dataloader) > 0:
-                p_batch = Progress.new(len(bs.dataloader), "batch")
+            n_batches = len(bs.dataloader)
+            if n_batches > 0:
+                p_batch = Progress.new(n_batches, "batch")
+            cur_bs = getattr(bs.dataloader, "batch_size", None)
+            use_cg = (
+                self.checkpoint
+                and getattr(trainer.device, "type", str(trainer.device)) == "cuda"
+                and cfg.Training.cuda_graph_max_bs > 0
+                and cur_bs is not None
+                and cur_bs <= cfg.Training.cuda_graph_max_bs
+                and n_batches > 5
+                and not scaler.is_enabled()
+                and (average is None or average.mode != "ema")
+            )
+            cg_graph = None
+            cg_stream = None
+            static_batch = None
+            static_loss = None
+            cg_warmup = 3
+            log_every = 50
+            if use_cg:
+                cg_stream = torch.cuda.Stream(device=trainer.device)
+                cg_stream.wait_stream(torch.cuda.current_stream(device=trainer.device))
+
             for i, batch in enumerate(bs.dataloader):
-                opt.zero_grad()
+                if use_cg and i < cg_warmup:
+                    try:
+                        with torch.cuda.stream(cg_stream):
+                            opt.zero_grad(set_to_none=True)
+                            loss = self.model.train(batch)
+                            if not isinstance(loss, torch.Tensor):
+                                use_cg = False
+                                torch.cuda.current_stream(device=trainer.device).wait_stream(cg_stream)
+                                p_batch.update(i + 1, ("batch", "training", "skim"))
+                                continue
+                            loss.backward()
+                            opt.step()
+                            del loss
+                        if i == cg_warmup - 1:
+                            torch.cuda.current_stream(device=trainer.device).wait_stream(cg_stream)
+                    except Exception as e:
+                        logging.warning(f"CUDA Graph warmup failed ({e}); falling back to eager.")
+                        torch.cuda.current_stream(device=trainer.device).wait_stream(cg_stream)
+                        use_cg = False
+                    continue
+
+                if use_cg and i == cg_warmup:
+                    try:
+                        static_batch = {
+                            k: (v.to(trainer.device, non_blocking=True).clone() if isinstance(v, torch.Tensor) else v)
+                            for k, v in batch.items()
+                        }
+                        cg_graph = torch.cuda.CUDAGraph()
+                        with torch.cuda.graph(cg_graph):
+                            opt.zero_grad(set_to_none=True)
+                            cg_in = {
+                                k: (v.clone() if isinstance(v, torch.Tensor) else v)
+                                for k, v in static_batch.items()
+                            }
+                            static_loss = self.model.train(cg_in)
+                            static_loss.backward()
+                            opt.step()
+                        cg_graph.replay()
+                        logging.info(
+                            f"{self.name}: epoch {epoch} using CUDA Graph (bs={cur_bs})"
+                        )
+                        continue
+                    except Exception as e:
+                        logging.warning(f"CUDA Graph capture failed ({e}); falling back to eager.")
+                        use_cg = False
+                        cg_graph = None
+                        static_batch = None
+                        static_loss = None
+                        # fall through to eager for this batch
+
+                if use_cg and cg_graph is not None:
+                    for k, v in batch.items():
+                        if isinstance(v, torch.Tensor):
+                            static_batch[k].copy_(v, non_blocking=True)
+                    cg_graph.replay()
+                    if (i + 1) % log_every == 0 or (i + 1) == n_batches:
+                        loss_val = static_loss.item()
+                        p_batch.update(i + 1, ("batch", "training", f"loss={loss_val:.4g}"))
+                    continue
+
+                opt.zero_grad(set_to_none=True)
                 loss = self.model.train(batch)
                 if scaler.is_enabled() and isinstance(loss, torch.Tensor):
                     scaler.scale(loss).backward()
                     scaler.step(opt)
                     scaler.update()
                 else:
-                    loss.backward()
-                    opt.step()
+                    if isinstance(loss, torch.Tensor):
+                        loss.backward()
+                        opt.step()
                 if average is not None:
                     average.on_step(epoch)
                 if isinstance(loss, torch.Tensor):
-                    loss_val = loss.item()
-                    p_batch.update(i + 1, ("batch", "training", f"loss={loss_val:.4g}"))
+                    if (i + 1) % log_every == 0 or (i + 1) == n_batches:
+                        loss_val = loss.item()
+                        p_batch.update(i + 1, ("batch", "training", f"loss={loss_val:.4g}"))
                 else:
                     p_batch.update(i + 1, ("batch", "training", "skim"))
+
+            used_cg = cg_graph is not None
+            if cg_graph is not None:
+                torch.cuda.synchronize(device=trainer.device)
+                del cg_graph, static_batch, static_loss, cg_stream
             if average is not None and average.on_epoch_end(epoch):
                 logging.info(
                     f"{self.name}: epoch {epoch}: averaged weights ({average}, {average.n} "
@@ -388,6 +478,10 @@ class TrainingStage(BenchmarkStage):
                 if self.model.step is not NotImplemented:
                     self.model.step()
             p_epoch.update(epoch)
+            logging.info(
+                f"{self.name}: epoch {epoch}/{self.schedule.epoch} "
+                f"(bs={cur_bs}, cg={used_cg}) finished in {datetime.now() - epoch_start}"
+            )
             Usage.checkpoint(self.name, f"epoch{epoch}", "finish")
 
             # Save intermediate training checkpoint at end of each epoch
