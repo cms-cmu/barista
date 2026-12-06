@@ -68,6 +68,14 @@ class Merge(Analysis):
 
         kfolds = _load_friends(self.opts.stage, results)
         logging.debug(f"analyze: kfolds count={len(kfolds)}, content={[f.name for f in kfolds]}")
+        if len(kfolds) == 1 and not self.opts.std:
+            merged = kfolds[0]
+            if self.opts.name is not None:
+                merged.name = self.opts.name
+            logging.info(
+                f"Single-pass k-fold output detected (1 friend tree); skipping redundant kfold.Merge for {merged.name}."
+            )
+            return [lambda m=merged: {"merged": m}]
         if len(kfolds) > 1:
             methods = [MergeMean]
             if self.opts.std:

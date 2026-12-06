@@ -83,6 +83,13 @@ class Main(SelectDevice, main.Main):
         timer = datetime.now()
         evaluators = [*chain(*(m.evaluate() for m in models))]
         logging.info(f"Initialized {len(evaluators)} models in {datetime.now() - timer}, evaluators={evaluators}")
+        # Single-pass evaluation produces the final merged friend tree directly; write straight to
+        # persistent IO.output instead of ephemeral EVAL_SCRATCH (which is deleted on job exit).
+        if len(evaluators) == 1 and hasattr(dataset, "set_dump_base_path"):
+            from ..setting import IO as cfg_IO
+
+            if not cfg_IO.output.is_null:
+                dataset.set_dump_base_path(cfg_IO.output)
         # evaluate models in parallel
         timer = datetime.now()
         if self.opts.max_evaluators == 1:

@@ -41,6 +41,11 @@ class FriendTreeEvalDataset(EvalDataset[Friend]):
     def __len__(self):
         return len(self.__chunks)
 
+    def set_dump_base_path(self, output_dir: PathLike):
+        """Redirect output chunks from ephemeral EVAL_SCRATCH directly to persistent IO.output."""
+        sub = getattr(self.__dumper.base_path, "name", None) or "chunks"
+        self.__dumper = replace(self.__dumper, base_path=output_dir / sub)
+
     def batches(self, batch_size: int, name: str, **_):
         for chunk in Chunk.balance(batch_size, *self.__chunks):
             yield self.__dumper.new(chunk, name), self.__loader.new(chunk)

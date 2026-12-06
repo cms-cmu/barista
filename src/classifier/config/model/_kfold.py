@@ -197,6 +197,11 @@ class KFoldEval(ABC, Model):
         action="store_true",
         help="ignore the kfold used in training and evaluate all models",
     )
+    argparser.add_argument(
+        "--no-single-pass",
+        action="store_true",
+        help="disable single-pass k-fold evaluation and run one evaluator per fold",
+    )
 
     @abstractmethod
     def initializer(
@@ -204,10 +209,40 @@ class KFoldEval(ABC, Model):
     ) -> Evaluation: ...
 
     def evaluate(self):
+        from collections import defaultdict
+
         models = []
         metadatas = _find_models(self.opts.models, self.opts.no_kfold)
-        for metadata in metadatas:
-            models.append(self.initializer(**metadata).eval)
+        if (
+            not self.opts.no_single_pass
+            and len(metadatas) > 1
+            and hasattr(self, "multi_initializer")
+        ):
+            # Group folds sharing the same (kfolds, seed) into a single-pass evaluator
+            groups: dict[tuple, list[dict]] = defaultdict(list)
+            for m in metadatas:
+                seed_val = m.get("seed")
+                seed_key = tuple(seed_val) if isinstance(seed_val, list) else seed_val
+                key = (m.get("kfolds"), seed_key)
+                groups[key].append(m)
+            for (kfolds, seed_key), grp in groups.items():
+                if len(grp) > 1:
+                    kw = {"kfolds": kfolds}
+                    if seed_key is not None:
+                        kw["seed"] = grp[0].get("seed")
+                    models.append(
+                        self.multi_initializer(
+                            [(m["model"], m["splitter"]) for m in grp], **kw
+                        ).eval
+                    )
+                else:
+                    models.append(self.initializer(**grp[0]).eval)
+            logging.info(
+                f"Single-pass k-fold evaluation: grouped {len(metadatas)} models into {len(models)} pass(es)."
+            )
+        else:
+            for metadata in metadatas:
+                models.append(self.initializer(**metadata).eval)
         if metadatas:
             logging.info(
                 "The following models will be evaluated:",

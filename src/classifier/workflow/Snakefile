@@ -79,10 +79,14 @@ COMMON    = _r(config.get("common", f"{WFS_BASE}/../common.yml" if WFS_BASE else
 # Split evaluation: {split name: {dataset option: value}}. Each split is a separate (smaller) evaluate
 # job over the datasets its options select, written to <IO output>/split_<name>; evaluate_combine
 # then sums the split friend trees into the usual <IO output>/result.json (analysis.0.merged), so
-# consumers are unchanged. The options are set on every dataset module of evaluate.yml, replacing
-# any existing value: e.g. {detector: {--data-source: detector, --mc-processes: ""}} (an empty
-# string passes the flag with no values, null removes it). The splits must not overlap.
-EVAL_SPLITS = config.get("eval_splits") or {}
+# consumers are unchanged. Auto-splits by year/era + MC by default for all non-test runs unless
+# explicitly overridden or disabled (eval_splits: false).
+from src.classifier.workflow.eval_splits import default_eval_splits as _default_eval_splits
+EVAL_SPLITS = _default_eval_splits(
+    config,
+    common_path=COMMON,
+    eval_wf_path=f"{WFS_BASE}/evaluate.yml" if WFS_BASE else None,
+)
 
 
 def _get_plot_root(wildcards):
