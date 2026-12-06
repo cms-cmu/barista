@@ -65,24 +65,29 @@ def _eval_has_mc(config: dict, eval_wf_path: str | None = None) -> bool:
     import os
     import yaml
 
-    wf = config.get("eval_workflow")
-    if not isinstance(wf, dict) and eval_wf_path and os.path.exists(eval_wf_path):
+    wfs = [config.get("eval_workflow")]
+    for val in config.values():
+        if isinstance(val, dict) and isinstance(val.get("eval_workflow"), dict):
+            wfs.append(val["eval_workflow"])
+    wfs = [w for w in wfs if isinstance(w, dict)]
+    if not wfs and eval_wf_path and os.path.exists(eval_wf_path):
         try:
             with open(eval_wf_path) as f:
-                wf = yaml.safe_load(f) or {}
+                loaded = yaml.safe_load(f) or {}
+                if isinstance(loaded, dict):
+                    wfs = [loaded]
         except Exception:
-            wf = {}
-    if not isinstance(wf, dict):
-        return False
-    for ds in wf.get("dataset") or []:
-        if not isinstance(ds, dict):
-            continue
-        mod = str(ds.get("module", ""))
-        opts = [str(o) for o in (ds.get("option") or [])]
-        if any("--mc-processes" in o for o in opts):
-            return True
-        if any(tok in mod for tok in ("SvB", "ttHbb", "EvalBackground")):
-            return True
+            pass
+    for wf in wfs:
+        for ds in wf.get("dataset") or []:
+            if not isinstance(ds, dict):
+                continue
+            mod = str(ds.get("module", ""))
+            opts = [str(o) for o in (ds.get("option") or [])]
+            if any("--mc-processes" in o for o in opts):
+                return True
+            if any(tok in mod for tok in ("SvB", "ttHbb", "EvalBackground")):
+                return True
     return False
 
 
