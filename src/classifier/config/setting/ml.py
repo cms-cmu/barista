@@ -10,6 +10,8 @@ class DataLoader(GlobalSetting):
 
     optimize_sliceable_dataset: bool = True
     "optimize for SliceableDataset. (best for small datasets that can be fully loaded into memory)"
+    gpu_resident: bool = False
+    "stage training NamedTensorDataset on the training CUDA device to eliminate CPU-GPU transfer overhead"
     batch_skim: int = 2**17
     "batch size for skimming"
     batch_eval: int = 2**15

@@ -20,6 +20,7 @@ from torch.utils.data import Dataset
 from ..monitor.progress import MessageType, Progress
 from ..monitor.usage import Usage
 from ..nn.dataset import simple_loader
+from ..nn.dataset.sliceable import NamedTensorDataset
 from ..nn.schedule import Schedule
 from ..process.device import Device
 from ..task.special import interface
@@ -233,11 +234,6 @@ class TrainingStage(BenchmarkStage):
         )
 
     def run(self, trainer: MultiStageTraining):
-        history = {
-            "stage": self.stage,
-            "name": self.name,
-            "parameters": self.model.n_parameters,
-        }
         opt = self.schedule.optimizer(self.model.parameters())
         # GradScaler only for fp16 (bf16 has fp32 range, needs no loss scaling; off ->
         # disabled). When disabled, the loop below takes the exact original fp32 path.
@@ -247,8 +243,46 @@ class TrainingStage(BenchmarkStage):
         seed_batches = trainer.metadata.get("seed_batches", trainer.metadata.get("seed_train"))
         if seed_batches is not None:
             bs_kwargs.setdefault("seed", seed_batches)
+        gpu_resident = (
+            cfg.DataLoader.gpu_resident
+            and self.checkpoint
+            and isinstance(self.training, NamedTensorDataset)
+            and getattr(trainer.device, "type", str(trainer.device)) == "cuda"
+        )
+        train_ds = self.training
+        if gpu_resident:
+            nbytes = sum(t.numel() * t.element_size() for t in self.training.datasets.values())
+            logging.info(
+                f"{self.name}: staging {len(self.training)} training events "
+                f"({nbytes / 1e9:.2f} GB) onto {trainer.device}"
+            )
+            train_ds = self.training.to(trainer.device)
+        try:
+            return self._run_epochs(
+                trainer, opt, scaler, lr, bs_kwargs, train_ds, gpu_resident
+            )
+        finally:
+            if gpu_resident:
+                del train_ds
+                trainer.cleanup()
+
+    def _run_epochs(
+        self,
+        trainer: MultiStageTraining,
+        opt,
+        scaler,
+        lr,
+        bs_kwargs: dict,
+        train_ds: Dataset,
+        gpu_resident: bool,
+    ):
+        history = {
+            "stage": self.stage,
+            "name": self.name,
+            "parameters": self.model.n_parameters,
+        }
         bs = self.schedule.bs_scheduler(
-            self.training,
+            train_ds,
             **bs_kwargs,
         )
         if not self._skip_benchmark:
@@ -348,10 +382,12 @@ class TrainingStage(BenchmarkStage):
             trainer.cleanup()
             Usage.checkpoint(self.name, f"epoch{epoch}", "optimize")
             self.model.nn.train()
-            if len(bs.dataloader) > 0:
-                p_batch = Progress.new(len(bs.dataloader), "batch")
+            n_batches = len(bs.dataloader)
+            if n_batches > 0:
+                p_batch = Progress.new(n_batches, "batch")
+            last_loss_val = None
             for i, batch in enumerate(bs.dataloader):
-                opt.zero_grad()
+                opt.zero_grad(set_to_none=True)
                 loss = self.model.train(batch)
                 if scaler.is_enabled() and isinstance(loss, torch.Tensor):
                     scaler.scale(loss).backward()
@@ -363,8 +399,10 @@ class TrainingStage(BenchmarkStage):
                 if average is not None:
                     average.on_step(epoch)
                 if isinstance(loss, torch.Tensor):
-                    loss_val = loss.item()
-                    p_batch.update(i + 1, ("batch", "training", f"loss={loss_val:.4g}"))
+                    if not gpu_resident or (i % 100 == 0) or (i + 1 == n_batches):
+                        last_loss_val = loss.item()
+                    if last_loss_val is not None:
+                        p_batch.update(i + 1, ("batch", "training", f"loss={last_loss_val:.4g}"))
                 else:
                     p_batch.update(i + 1, ("batch", "training", "skim"))
             if average is not None and average.on_epoch_end(epoch):
