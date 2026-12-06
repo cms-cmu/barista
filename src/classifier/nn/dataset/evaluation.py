@@ -291,6 +291,11 @@ class ChainDataset(Generic[Unpack[_ChainResultT]]):
             self.__progress_msg = msg
         return self
 
+    def set_dump_base_path(self, output_dir):
+        for ds in self.__datasets:
+            if hasattr(ds, "set_dump_base_path"):
+                ds.set_dump_base_path(output_dir)
+
     def load(self, batch_size: int, **kwargs) -> ChainLoader[Unpack[_ChainResultT]]:
         return ChainLoader(
             *(dataset.load(batch_size, **kwargs) for dataset in self.__datasets),
