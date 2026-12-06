@@ -31,6 +31,7 @@ DEFAULT_GPU_RULES = {
     "evaluate_split",
     # CPU pod (gpus 0 below): it needs the classifier image, which the orchestrator pod lacks
     "evaluate_combine",
+    "phaseC_merge_year_groups",
     "evaluate_all",
     "evaluate_single_dataset",
     "evaluate_all_svb",
