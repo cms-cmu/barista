@@ -65,24 +65,29 @@ def _eval_has_mc(config: dict, eval_wf_path: str | None = None) -> bool:
     import os
     import yaml
 
-    wf = config.get("eval_workflow")
-    if not isinstance(wf, dict) and eval_wf_path and os.path.exists(eval_wf_path):
+    wfs = [config.get("eval_workflow")]
+    for val in config.values():
+        if isinstance(val, dict) and isinstance(val.get("eval_workflow"), dict):
+            wfs.append(val["eval_workflow"])
+    wfs = [w for w in wfs if isinstance(w, dict)]
+    if not wfs and eval_wf_path and os.path.exists(eval_wf_path):
         try:
             with open(eval_wf_path) as f:
-                wf = yaml.safe_load(f) or {}
+                loaded = yaml.safe_load(f) or {}
+                if isinstance(loaded, dict):
+                    wfs = [loaded]
         except Exception:
-            wf = {}
-    if not isinstance(wf, dict):
-        return False
-    for ds in wf.get("dataset") or []:
-        if not isinstance(ds, dict):
-            continue
-        mod = str(ds.get("module", ""))
-        opts = [str(o) for o in (ds.get("option") or [])]
-        if any("--mc-processes" in o for o in opts):
-            return True
-        if any(tok in mod for tok in ("SvB", "ttHbb", "EvalBackground")):
-            return True
+            pass
+    for wf in wfs:
+        for ds in wf.get("dataset") or []:
+            if not isinstance(ds, dict):
+                continue
+            mod = str(ds.get("module", ""))
+            opts = [str(o) for o in (ds.get("option") or [])]
+            if any("--mc-processes" in o for o in opts):
+                return True
+            if any(tok in mod for tok in ("SvB", "ttHbb", "EvalBackground")):
+                return True
     return False
 
 
@@ -181,7 +186,7 @@ def split_workflow(wf: dict, name: str, overrides: dict, template_str: str = "")
     return wf, out_dir
 
 
-def combine(split_dirs: list[str]) -> str:
+def combine(split_dirs: list[str], output_dir: str | None = None) -> str:
     """Sum the split friend trees into ``<output>/result.json``; return its path."""
     import json
     import logging
@@ -194,10 +199,13 @@ def combine(split_dirs: list[str]) -> str:
     from src.utils.json import DefaultEncoder
 
     split_dirs = [d.rstrip("/") for d in split_dirs]
-    bases = {posixpath.dirname(d) for d in split_dirs}
-    if len(bases) != 1 or not all(posixpath.basename(d).startswith(SPLIT_PREFIX) for d in split_dirs):
-        raise ValueError(f"split outputs must be <output>/{SPLIT_PREFIX}<name> of one output: {split_dirs}")
-    base = bases.pop()
+    if output_dir is not None:
+        base = output_dir.rstrip("/")
+    else:
+        bases = {posixpath.dirname(d) for d in split_dirs}
+        if len(bases) != 1 or not all(posixpath.basename(d).startswith(SPLIT_PREFIX) for d in split_dirs):
+            raise ValueError(f"split outputs must be <output>/{SPLIT_PREFIX}<name> of one output: {split_dirs}")
+        base = bases.pop()
 
     results, friends = [], []
     for d in split_dirs:
@@ -226,10 +234,12 @@ def combine(split_dirs: list[str]) -> str:
 
 
 if __name__ == "__main__":
+    import argparse
     import logging
-    import sys
 
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    if len(sys.argv) < 2:
-        sys.exit("usage: python -m src.classifier.workflow.eval_splits <split output dir> ...")
-    print(combine(sys.argv[1:]))
+    parser = argparse.ArgumentParser(description="Combine split evaluation friend trees.")
+    parser.add_argument("split_dirs", nargs="+", help="Split output directories containing result.json")
+    parser.add_argument("--output", "-o", default=None, help="Target output directory for combined result.json")
+    args = parser.parse_args()
+    print(combine(args.split_dirs, output_dir=args.output))
