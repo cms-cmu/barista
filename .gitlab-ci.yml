@@ -82,7 +82,30 @@ stages:
   - validation
   - pages
 
+# Skip code & subproject pipelines on MRs that only touch roasts/, docs/, or markdown/context files.
+# Because GitLab `rules:changes:` is an OR match with no negation operator, we list the
+# code/CI/environment paths explicitly.
+.code_mr_rules:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE != "merge_request_event"'
+      when: always
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        - "bin/**/*"
+        - "pixi.*"
+        - "run_container"
+        - "runner.py"
+        - "software/**/*"
+        - "src/**/*"
+        - ".gitlab-ci.yml"
+        - ".gitmodules"
+        - ".gitignore"
+      when: always
+    - when: never
+
 generate_subprojects_ci:
+  extends:
+    - .code_mr_rules
   stage: setup
   image: gitlab-registry.cern.ch/cms-cmu/barista:${ANALYSIS_IMAGE_TAG}
   tags:
@@ -98,6 +121,8 @@ generate_subprojects_ci:
     expire_in: 1 day
 
 coffea4bees_pipeline:
+  extends:
+    - .code_mr_rules
   stage: workflows
   inherit:
     variables: false
@@ -113,6 +138,8 @@ coffea4bees_pipeline:
       pipeline_variables: false
 
 bbreww_pipeline:
+  extends:
+    - .code_mr_rules
   stage: workflows
   inherit:
     variables: false
