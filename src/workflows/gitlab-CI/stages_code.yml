@@ -4,6 +4,8 @@
 # PyYAML is the one extra: roast needs it for `base:`/`inputs:` configs, and without it
 # those tests skip.
 code_roast_barista:
+  extends:
+    - .code_mr_rules
   stage: code
   image: gitlab-registry.cern.ch/cms-cmu/barista:latest
   needs: []
@@ -14,6 +16,8 @@ code_roast_barista:
 # unrelated message.  Pure python, no EOS and no network, so it sits next to roast rather than
 # queueing behind the analysis image.
 code_eos_error_barista:
+  extends:
+    - .code_mr_rules
   stage: code
   image: gitlab-registry.cern.ch/cms-cmu/barista:latest
   needs: []
@@ -24,6 +28,7 @@ unit_tests_barista:
   stage: code
   extends:
     - .base_analysis_barista
+    - .code_mr_rules
   script:
     - python3 src/tests/run_unit_tests.py
 
@@ -31,6 +36,7 @@ code_stat_analysis_combine:
   stage: code
   extends:
     - .base_combine_barista
+    - .code_mr_rules
   script:
     - python3 src/tests/stat_analysis.py
 
@@ -38,6 +44,7 @@ code_snakemake_dryrun_combine:
   stage: code
   extends:
     - .base_analysis_barista
+    - .code_mr_rules
   script:
     - mkdir -p output/v4_systematics_test/HH4b/datacards
     - touch output/v4_systematics_test/HH4b/datacards/datacard__HH4b.txt
