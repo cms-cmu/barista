@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# roast ttHbb_bkg_syst_declib16nc_20261113_60960f8-baa2ba4 step BKG_C4 -- generated 2026-11-14 11:11:34
+# roast ttHbb_bkg_syst_declib16nc_20261113_60960f8-baa2ba4 step BKG_C4 -- generated 2026-11-20 17:47:19
 # Everything lives in main() so bash parses the whole file before executing: a later
 # regeneration of this script cannot derail a run that is already in progress.
 main() {
@@ -31,7 +31,7 @@ command -v voms-proxy-info >/dev/null && voms-proxy-info --file proxy/x509_proxy
 
 # 1. Capture visual rulegraph before execution
 echo "=== generating rulegraph SVG ===" | tee -a "$LOG"
-./run_container snakemake --rulegraph -s coffea4bees/workflows/Snakefile_bkg_syst_C_4_closure.smk --configfile roasts/ttHbb_bkg_syst_declib16nc_20261113_60960f8-baa2ba4/config.yml --config roast_id=ttHbb_bkg_syst_declib16nc_20261113_60960f8-baa2ba4 eos_prod=root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod web_prod=root://eosuser.cern.ch//eos/user/a/algomez/www/ttHbb/prod 2>/dev/null | dot -Tsvg > "logs/BKG_C4_rulegraph.svg" 2>/dev/null || true
+./run_container snakemake --rulegraph -s coffea4bees/workflows/Snakefile_bkg_syst_C_4_closure.smk --configfile roasts/ttHbb_bkg_syst_declib16nc_20261113_60960f8-baa2ba4/config.yml --config roast_id=ttHbb_bkg_syst_declib16nc_20261113_60960f8-baa2ba4 eos_prod=root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod web_prod=root://eosuser.cern.ch//eos/user/a/algomez/www/ttHbb/prod 2>/dev/null | sed -n '/^digraph /,$p' | dot -Tsvg > "logs/BKG_C4_rulegraph.svg" 2>/dev/null || true
 # 2. Run workflow
 ./run_container snakemake -s coffea4bees/workflows/Snakefile_bkg_syst_C_4_closure.smk --configfile roasts/ttHbb_bkg_syst_declib16nc_20261113_60960f8-baa2ba4/config.yml --cores 4 --jobs 4 --printshellcmds --config roast_id=ttHbb_bkg_syst_declib16nc_20261113_60960f8-baa2ba4 eos_prod=root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod web_prod=root://eosuser.cern.ch//eos/user/a/algomez/www/ttHbb/prod 2>&1 | tee -a "$LOG"
 RC=${PIPESTATUS[0]}
