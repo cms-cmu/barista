@@ -43,7 +43,7 @@ DEFAULT_CI_CONFIGS = [
     "coffea4bees/workflows/config/nominal_run3.yml",
     "coffea4bees/workflows/config/lowpt_run3.yml",
     "coffea4bees/workflows/config/lowpt_run2.yml",
-    "coffea4bees/workflows/config/ttHbb.yml",
+    "coffea4bees/workflows/config/ttHbb_stat_only_Run2.yml",
     "coffea4bees/workflows/config/nominal_run2.yml",
 ]
 
@@ -123,32 +123,57 @@ def find_repo_root(start: Path | None = None) -> Path:
 # Config Layering & Base Chain Resolution
 # ---------------------------------------------------------------------------
 
-def _merge_dict(base: dict, over: dict) -> dict:
-    """Recursive dict merge where `over` wins; lists and scalars are replaced."""
-    out = dict(base)
-    for k, v in over.items():
-        if k in out and isinstance(out[k], dict) and isinstance(v, dict):
-            out[k] = _merge_dict(out[k], v)
-        else:
-            out[k] = v
-    return out
+def _load_config_layering(repo_root: Path):
+    for cand in (Path(__file__).resolve().parent, repo_root / "src/tools", *Path(__file__).resolve().parents):
+        if (cand / "config_layering.py").is_file():
+            if str(cand) not in sys.path:
+                sys.path.insert(0, str(cand))
+            import config_layering
+            return config_layering
+        if (cand / "src/tools/config_layering.py").is_file():
+            tools_dir = str(cand / "src/tools")
+            if tools_dir not in sys.path:
+                sys.path.insert(0, tools_dir)
+            import config_layering
+            return config_layering
+    raise ImportError("config_layering.py not found")
 
 
-def resolve_config_chain(path: Path, repo_root: Path, seen: tuple[Path, ...] = ()) -> tuple[dict, list[Path], list[Issue]]:
-    """Recursively resolve the base: inheritance chain, innermost first."""
+def _check_single_master_base_policy(path: Path, parsed: dict, issues: list[Issue]) -> None:
+    """Enforce that non-base workflow configs inherit only from *_base.yml or workflows/config/base/."""
+    parts = path.parts
+    if not (len(parts) >= 3 and parts[-3:-1] == ("workflows", "config")):
+        return
+    if path.name.endswith("_base.yml") or path.name.endswith("_base.yaml"):
+        return
+    base_val = parsed.get("base")
+    if not base_val:
+        return
+    bases = [base_val] if isinstance(base_val, str) else list(base_val) if isinstance(base_val, list) else []
+    for b in bases:
+        if not isinstance(b, str):
+            continue
+        bp = Path(b)
+        is_allowed = bp.name.endswith(("_base.yml", "_base.yaml")) or "/base/" in b or bp.parent.name == "base"
+        if not is_allowed:
+            issues.append(Issue(
+                severity="ERROR",
+                category="LAYERING",
+                key="base",
+                message=f"Config {path.name} inherits from non-base config '{b}' (must inherit only from a master *_base.yml or workflows/config/base/)",
+                suggestion="Point `base:` directly at the analysis master `*_base.yml` rather than stacking study configs.",
+            ))
+
+
+def resolve_config_chain(
+    path: Path,
+    repo_root: Path,
+    seen: tuple[Path, ...] = (),
+    track_blame: bool = False,
+):
+    """Recursively resolve the base: inheritance tree via shared `config_layering.py`."""
     issues: list[Issue] = []
     path = path.resolve()
-
-    if path in seen:
-        cycle_str = " -> ".join(str(p.name) for p in (*seen, path))
-        issues.append(Issue(
-            severity="ERROR",
-            category="SYNTAX",
-            key="base",
-            message=f"Cyclic config inheritance detected: {cycle_str}",
-            suggestion="Remove circular base reference"
-        ))
-        return {}, [], issues
 
     if not path.is_file():
         issues.append(Issue(
@@ -156,22 +181,21 @@ def resolve_config_chain(path: Path, repo_root: Path, seen: tuple[Path, ...] = (
             category="SYNTAX",
             key="config",
             message=f"Config file not found: {path}",
-            suggestion="Verify file path"
+            suggestion="Verify file path",
         ))
-        return {}, [], issues
+        return ({}, [], {}, issues) if track_blame else ({}, [], issues)
 
     try:
-        content = path.read_text(encoding="utf-8")
-        parsed = yaml.safe_load(content) or {}
+        parsed = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except Exception as e:
         issues.append(Issue(
             severity="ERROR",
             category="SYNTAX",
             key="yaml",
             message=f"YAML parsing error in {path.name}: {e}",
-            suggestion="Check YAML syntax, indentation, and quotes"
+            suggestion="Check YAML syntax, indentation, and quotes",
         ))
-        return {}, [], issues
+        return ({}, [], {}, issues) if track_blame else ({}, [], issues)
 
     if not isinstance(parsed, dict):
         issues.append(Issue(
@@ -180,50 +204,41 @@ def resolve_config_chain(path: Path, repo_root: Path, seen: tuple[Path, ...] = (
             key="root",
             message=f"Expected mapping/dictionary at root of {path.name}, got {type(parsed).__name__}",
         ))
-        return {}, [], issues
+        return ({}, [], {}, issues) if track_blame else ({}, [], issues)
 
-    # Discover base file(s)
-    base_val = parsed.get("base")
-    bases_to_load: list[Path] = []
-    if base_val:
-        if isinstance(base_val, str):
-            bases_to_load.append(Path(base_val))
-        elif isinstance(base_val, list):
-            bases_to_load.extend(Path(b) for b in base_val)
+    _check_single_master_base_policy(path, parsed, issues)
 
-    merged_base: dict = {}
-    resolved_bases: list[Path] = []
+    cl = _load_config_layering(repo_root)
+    blame: dict[str, str] = {}
+    try:
+        if track_blame:
+            merged, chain, blame = cl.resolve_layered_config(path, repo_root, seen=seen, track_blame=True)
+        else:
+            merged, chain = cl.resolve_layered_config(path, repo_root, seen=seen)
+    except FileNotFoundError as e:
+        issues.append(Issue(
+            severity="ERROR",
+            category="SYNTAX",
+            key="base",
+            message=f"Base config referenced by {path.name} not found: {e}",
+            suggestion="Verify base path relative to repo root",
+        ))
+        return ({}, [], {}, issues) if track_blame else ({}, [], issues)
+    except ValueError as e:
+        msg = str(e)
+        if "config base cycle" in msg:
+            msg = f"Cyclic config inheritance detected: {msg}"
+        issues.append(Issue(
+            severity="ERROR",
+            category="SYNTAX",
+            key="base",
+            message=msg,
+            suggestion="Remove circular or invalid base reference",
+        ))
+        return ({}, [], {}, issues) if track_blame else ({}, [], issues)
 
-    for b in bases_to_load:
-        chosen_base = None
-        cand1 = path.parent / b
-        cand2 = repo_root / b
-        cand3 = repo_root / "coffea4bees/workflows/config" / b
-        cand4 = repo_root / "workflows/config" / b
-
-        for cand in [cand1, cand2, cand3, cand4]:
-            if cand.is_file():
-                chosen_base = cand.resolve()
-                break
-
-        if not chosen_base:
-            issues.append(Issue(
-                severity="ERROR",
-                category="SYNTAX",
-                key="base",
-                message=f"Base config '{b}' referenced by {path.name} not found",
-                suggestion=f"Checked: {cand1}, {cand2}, {cand3}"
-            ))
-            continue
-
-        b_dict, b_chain, b_issues = resolve_config_chain(chosen_base, repo_root, (*seen, path))
-        issues.extend(b_issues)
-        resolved_bases.extend(b_chain)
-        resolved_bases.append(chosen_base)
-        merged_base = _merge_dict(merged_base, b_dict)
-
-    final_merged = _merge_dict(merged_base, parsed)
-    return final_merged, resolved_bases, issues
+    resolved_bases = [b["path"] for b in chain]
+    return (merged, resolved_bases, blame, issues) if track_blame else (merged, resolved_bases, issues)
 
 
 # ---------------------------------------------------------------------------
@@ -247,6 +262,10 @@ def audit_schema_and_typos(cfg: dict, issues: list[Issue]) -> None:
         "make_combine_inputs", "known_counts_test", "test_chunksize",
         "trigger_weights", "svb_ma", "multijet", "subsamples", "fvt_closure_plots",
         "metadata_friends", "skim_registry", "output_file", "output_dir",
+        "years", "publish_base", "dataset_location", "weights_file",
+        "phase_f_output_path", "phase_f_label", "fvt_train_workflow",
+        "fvt_eval_workflow", "phase_e_fvt", "known_counts_systematics",
+        "signal_datasets", "syst_groups", "processor",
     }
     for k in cfg.keys():
         if k not in expected_top_keys:
@@ -1038,6 +1057,8 @@ def main() -> int:
     parser.add_argument("--quiet", action="store_true", help="Only show configs with errors")
     parser.add_argument("--no-color", action="store_true", help="Disable colored output")
     parser.add_argument("--json", action="store_true", help="Output machine-readable JSON")
+    parser.add_argument("--dump", action="store_true", help="Print the flattened resolved YAML for each config")
+    parser.add_argument("--blame", action="store_true", help="Print key provenance (which base file set each key)")
 
     args = parser.parse_args()
     repo_root = find_repo_root()
@@ -1075,6 +1096,20 @@ def main() -> int:
     if not targets:
         print("No configuration files found to validate.")
         return 1
+
+    if args.dump or args.blame:
+        for t in targets:
+            merged, _, blame, issues = resolve_config_chain(t, repo_root=repo_root, track_blame=True)
+            if args.dump:
+                print(f"# === Flattened: {t} ===")
+                print(yaml.safe_dump(merged, sort_keys=False, default_flow_style=False, width=1000))
+            if args.blame:
+                print(f"# === Blame: {t} ===")
+                for k in sorted(blame):
+                    print(f"  {k:55s} <- {blame[k]}")
+            for iss in issues:
+                print(str(iss), file=sys.stderr)
+        return 0
 
     reports: list[ValidationReport] = []
     for t in targets:

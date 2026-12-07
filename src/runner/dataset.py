@@ -64,8 +64,16 @@ def _get_xrootd_sites_map():
                         if rule_dict:
                             sites_xrootd_access[rse] = rule_dict
                             sites_access_level[rse] = access
-        json.dump(sites_xrootd_access, open(cache, "w"))
-    return json.load(open(cache))
+        # Atomic replace: several runner jobs start together (a Snakemake skim launches one per
+        # era) and share this cache; a plain open(cache, "w") truncates it while another job
+        # reads it -> "JSONDecodeError: Expecting value" (skims_2026_data, 2 of 6 eras).
+        tmp = f"{cache}.{os.getpid()}.tmp"
+        with open(tmp, "w") as f:
+            json.dump(sites_xrootd_access, f)
+        os.replace(tmp, cache)
+        return dict(sites_xrootd_access)
+    with open(cache) as f:
+        return json.load(f)
 
 
 rucio_utils.get_xrootd_sites_map = _get_xrootd_sites_map

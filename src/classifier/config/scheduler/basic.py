@@ -43,14 +43,18 @@ class FixedStep(Schedule):
         self.lr_kwargs = self.lr_kwargs or {}
 
     def optimizer(self, parameters, **kwargs):
+        import torch
         import torch.optim as optim
 
+        opt_kwargs = dict(kwargs)
+        if torch.cuda.is_available() and "capturable" not in opt_kwargs:
+            opt_kwargs["capturable"] = True
         return optim.Adam(
             parameters,
             lr=self.lr_init,
             weight_decay=self.weight_decay,
             # amsgrad=True, # PLAN test performance
-            **kwargs,
+            **opt_kwargs,
         )
 
     def bs_scheduler(self, dataset, **kwargs):

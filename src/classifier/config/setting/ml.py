@@ -10,6 +10,8 @@ class DataLoader(GlobalSetting):
 
     optimize_sliceable_dataset: bool = True
     "optimize for SliceableDataset. (best for small datasets that can be fully loaded into memory)"
+    gpu_resident: bool = False
+    "stage training NamedTensorDataset on the training CUDA device to eliminate CPU-GPU transfer overhead"
     batch_skim: int = 2**17
     "batch size for skimming"
     batch_eval: int = 2**15
@@ -55,6 +57,9 @@ class Training(GlobalSetting):
 
     seed: int | None = 666
     "random seed for model weight initialization and batch shuffling reproducibility (default: 666)"
+
+    cuda_graph_max_bs: int = 4096
+    "enable automatic CUDA Graph capture for training epochs with batch_size <= this threshold (0 disables)"
 
     @classmethod
     def set__precision(cls, value: str):
