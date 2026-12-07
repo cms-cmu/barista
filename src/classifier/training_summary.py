@@ -1301,8 +1301,22 @@ def main():
         ):
             mix_dirs = [(0, models_dir)]
         else:
-            print(f"Error: No mix_* directories or model artifacts found in {models_dir}", file=sys.stderr)
-            sys.exit(1)
+            # Check for arbitrary named model subdirectories (e.g. year_groups: 22_23, 24)
+            sub_dirs = sorted(
+                p for p in models_dir.iterdir()
+                if p.is_dir() and (
+                    (p / "analyze.log").exists()
+                    or (p / "wfs" / "train.yml").exists()
+                    or (p / "train.done").exists()
+                    or (p / "yields.html").exists()
+                    or (p / "models").is_dir()
+                )
+            )
+            if sub_dirs:
+                mix_dirs = list(enumerate(sub_dirs))
+            else:
+                print(f"Error: No mix_* directories or model artifacts found in {models_dir}", file=sys.stderr)
+                sys.exit(1)
 
     models_data = []
     base_dir = out_path.parent

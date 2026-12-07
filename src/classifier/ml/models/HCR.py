@@ -452,3 +452,102 @@ class HCREvaluation(Evaluation):
             dataset=self.dataset,
             dumper_kwargs={"name": self.name},
         )
+
+
+class HCRMultiModelEval(Model):
+    """Single-pass evaluator that runs all k-fold models on one EOS read per batch."""
+
+    def __init__(self, device: tt.Device, models: list[HCRModelEval]):
+        self._device = device
+        self._models = models
+        self._nn = torch.nn.ModuleList([m.nn for m in models])
+
+    @property
+    def nn(self):
+        return self._nn
+
+    def evaluate(self, batch: BatchType) -> BatchType:
+        n = len(next(iter(batch.values())))
+        # Move inputs to device once per batch, shared read-only across folds
+        gpu_inputs = [
+            batch[k].to(self._device, non_blocking=True)
+            for k in (Input.CanJet, Input.NotCanJet, Input.ancillary)
+        ]
+        accum: dict[str, torch.Tensor] = {}
+        counts = torch.zeros(n, dtype=torch.int32)
+
+        for model_eval in self._models:
+            selection = model_eval._splitter.split(batch)[SplitterKeys.validation]
+            if not torch.any(selection):
+                continue
+            sel_gpu = selection.to(self._device, non_blocking=True)
+            # Clone sliced inputs because HCR.dataPrep mutates CanJet/NotCanJet in-place
+            sub_inputs = [t[sel_gpu].clone() for t in gpu_inputs]
+            with _amp_autocast(self._device):
+                c, q = model_eval._nn(*sub_inputs)
+            c, q = c.float(), q.float()
+            c_prob = F.softmax(c, dim=1).cpu()
+            q_prob = F.softmax(q, dim=1).cpu()
+            output = {
+                "q_1234": q_prob[:, 0],
+                "q_1324": q_prob[:, 1],
+                "q_1423": q_prob[:, 2],
+            }
+            for i, label in enumerate(model_eval._classes):
+                output[f"p_{label}"] = c_prob[:, i]
+            mapped = map_batch(model_eval._mapping, output)
+            sel_cpu = selection.cpu()
+            for k, v in mapped.items():
+                if k not in accum:
+                    accum[k] = torch.zeros((n, *v.shape[1:]), dtype=v.dtype)
+                accum[k][sel_cpu] += v
+            counts[sel_cpu] += 1
+
+        # Average overlapping predictions (exact MergeMean); NaN where count == 0
+        zero_mask = counts == 0
+        denom = counts.clamp(min=1).to(torch.float32)
+        for k, v in accum.items():
+            if v.is_floating_point():
+                v = v / denom.view(-1, *([1] * (v.ndim - 1)))
+                if torch.any(zero_mask):
+                    v[zero_mask] = float("nan")
+                accum[k] = v
+        return accum
+
+
+class HCRMultiEvaluation(Evaluation):
+    """Evaluate a group of k-fold HCR models in a single pass over the dataset."""
+
+    def __init__(
+        self,
+        models: list[tuple[PathLike, Splitter]],
+        output_definition: Callable[[BatchType], BatchType],
+        **kwargs,
+    ):
+        super().__init__(**kwargs)
+        self._models = models
+        self._mapping = output_definition
+
+    def stages(self):
+        load_kw = {}
+        if self.device.type == "cpu":
+            load_kw["map_location"] = torch.device("cpu")
+        eval_models = []
+        for saved_model, splitter in self._models:
+            with fsspec.open(saved_model, "rb") as f:
+                saved = torch.load(f, weights_only=False, **load_kw)
+            m = HCRModelEval(
+                device=self.device,
+                saved=saved,
+                splitter=splitter,
+                mapping=self._mapping,
+            )
+            m.to(self.device)
+            eval_models.append(m)
+        self._HCR = HCRMultiModelEval(device=self.device, models=eval_models)
+        yield EvaluationStage(
+            name="Evaluation",
+            model=self._HCR,
+            dataset=self.dataset,
+            dumper_kwargs={"name": self.name},
+        )

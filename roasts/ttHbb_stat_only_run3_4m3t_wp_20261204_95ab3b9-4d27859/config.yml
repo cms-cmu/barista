@@ -1,0 +1,589 @@
+combine_outdir: datacards/
+combine_flags: --three_tag threeTag --four_tag fourTag --region sum --blind
+likelihood_scan_points: 40
+likelihood_scan_r_min: 0
+likelihood_scan_r_max: 2
+likelihood_scan_y_cut: 30
+likelihood_scan_y_max: 30
+classifier_setting:
+- module: ml.DataLoader
+  option:
+  - optimize_sliceable_dataset: true
+  - num_workers: 2
+  - batch_eval: 65536
+- module: ROOT
+  option:
+  - friend_allow_missing: false
+- module: cms.CollisionData
+  option:
+  - eras:
+      2022_preEE:
+      - B
+      - C
+      - D
+      2022_EE:
+      - E
+      - F
+      - G
+      2023_preBPix:
+      - C01
+      - C02
+      - C11
+      - C12
+      - C3
+      - C4
+      2023_BPix:
+      - D1
+      - D2
+      '2024':
+      - C
+      - D
+      - E
+      - F
+      - G
+      - H
+      - I2
+      - I3
+    years:
+    - 2022_preEE
+    - 2022_EE
+    - 2023_preBPix
+    - 2023_BPix
+    - '2024'
+- module: cms.MC_TTbar
+  option:
+  - datasets:
+    - TTToSemiLeptonic_stitched
+    - TTToHadronic_stitched
+    - TTTo2L2Nu_stitched
+- module: HCR.InputBranch
+  option:
+  - feature_ancillary:
+    - xW
+    - nSelJets
+    - xbW
+    - year_2022_preEE
+    - year_2022_EE
+    - year_2023_preBPix
+    - year_2023_BPix
+    - year_2024
+  - mass_regions:
+    - SR
+    - SB
+label: ttHbb_Run3
+output_path: output/ttHbb_Run3/
+unify_background: true
+dataset:
+- ttHbb
+- data
+skimmer:
+  processor: coffea4bees/skimmer/processor/skimmer_4b.py
+  dataset_location: coffea4bees/metadata/datasets/
+  runner:
+    condor_cores: 1
+    worker_memory: 8GB
+    chunksize: 100000
+    min_workers: 50
+    max_workers: 250
+    condor: true
+    shared_dask: true
+    run_performance: true
+    picosize: 100000
+    basketsize: 10000
+    allowlist_sites:
+    - T3_US_FNALLPC
+    - T2_US_Nebraska
+    - T2_US_Purdue
+    - T3_US_Baylor
+    - T2_US_Wisconsin
+  config:
+    base_path: root://cmseos.fnal.gov//store/user/algomez/XX4b/2024_v2/ttHbb_stitched/
+    step: 100000
+    loosePtForSkim: true
+trigger_weights:
+  processor: coffea4bees/analysis/processors/processor_trigger_weights.py
+  runner:
+    condor_cores: 1
+    worker_memory: 8GB
+    chunksize: 100000
+    min_workers: 50
+    max_workers: 250
+    condor: true
+    shared_dask: true
+    run_performance: true
+    condor_transfer_input_files:
+    - src/
+    - coffea4bees/analysis/
+    - coffea4bees/metadata/
+  config:
+    use_vectorized: false
+    tagger: DeepJet
+    make_classifier_input: '{eos_prod}/{roast_id}/classifier_inputs/'
+per_year_jcm: true
+jcm_plot_config: coffea4bees/plots/metadata/plotsAllNoFvT_ttHbb.yml
+jcm_datasets:
+- data
+- TTTo2L2Nu_stitched
+- TTToSemiLeptonic_stitched
+- TTToHadronic_stitched
+jcm_extra_arguments: --jcm_config coffea4bees/analysis/jcm_tools/metadata/ttHbb_jcm_config.yml
+  -m coffea4bees/plots/metadata/plotsJCM_ttHbb_run3.yml --data4bName data
+jcm_known_counts_NoJCM: none
+jcm_known_counts_wJCM: none
+classifier_inputs:
+  processor: coffea4bees/analysis/processors/processor_ttHbb.py
+  friend_file: coffea4bees/metadata/friends/friends_ttHbb_Run3.yml
+  weights_file: coffea4bees/metadata/weights/weights_ttHbb.yml
+  candidates_selection_cfg: coffea4bees/analysis/metadata/candidates_selection_thresholds_ttHbb_corner_veto.yml
+  datasets:
+  - ttHbb
+  - data
+  - TTTo2L2Nu_stitched
+  - TTToSemiLeptonic_stitched
+  - TTToHadronic_stitched
+  runner:
+    condor_cores: 1
+    worker_memory: 8GB
+    chunksize: 100000
+    min_workers: 50
+    max_workers: 250
+    condor: true
+    shared_dask: true
+    run_performance: true
+    condor_transfer_input_files:
+    - src/
+    - coffea4bees/analysis/
+    - coffea4bees/metadata/
+  config:
+    blind: true
+    apply_JCM: true
+    apply_FvT: false
+    apply_trigWeight: true
+    apply_btagSF: true
+    apply_boosted_veto: false
+    run_SvB: false
+    top_reconstruction: slow
+    fill_histograms: false
+    make_classifier_input: '{eos_prod}/{roast_id}/classifier_inputs/'
+    pairing: nominal
+    candidates_selection_cfg: coffea4bees/analysis/metadata/candidates_selection_thresholds_ttHbb_corner_veto.yml
+    fourTag_use_tight: true
+handoff:
+  eos_base: '{eos_prod}/{roast_id}/handoff'
+fvt:
+  gpu_qos: medium
+  eos_base: '{eos_prod}/{roast_id}'
+  plot_base: '{web_prod}/{roast_id}/classifier'
+  classifier_config_paths: coffea4bees
+  label: FvT_ttHbb_stitched
+  plot_inputs: true
+  plot_weights: true
+  evaluate: true
+  model: '{eos_base}/classifier/{label}'
+  friend: '{eos_base}/friend/{label}'
+  train_template: 'model: {eos_base}/classifier/{label}'
+  eval_template: 'model: {eos_base}/classifier/{label}, FvT: {eos_base}/friend/{label}'
+  metadata: '{eos_prod}/{roast_id}/handoff/classifier_inputs_{roast_id}.json@@HCR_input'
+  train_workflow:
+    main:
+      module: train
+      option:
+      - --max-loaders 1
+      - --max-trainers 2
+    dataset:
+    - module: HCR.FvT.TrainBaseline
+      option:
+      - --metadata coffea4bees/metadata/datasets/
+      - --max-workers 20
+      - --data-source detector
+      - --JCM-weight year:2022_preEE {eos_prod}/{roast_id}/handoff/jetCombinatoricModel_SB_Run3_v1_2022_preEE.yml@@JCM_weights
+      - --JCM-weight year:2022_EE {eos_prod}/{roast_id}/handoff/jetCombinatoricModel_SB_Run3_v1_2022_EE.yml@@JCM_weights
+      - --JCM-weight year:2023_preBPix {eos_prod}/{roast_id}/handoff/jetCombinatoricModel_SB_Run3_v1_2023_preBPix.yml@@JCM_weights
+      - --JCM-weight year:2023_BPix {eos_prod}/{roast_id}/handoff/jetCombinatoricModel_SB_Run3_v1_2023_BPix.yml@@JCM_weights
+      - --JCM-weight year:2024 {eos_prod}/{roast_id}/handoff/jetCombinatoricModel_SB_Run3_v1_2024.yml@@JCM_weights
+      - --friends "" {eos_prod}/{roast_id}/handoff/classifier_inputs_{roast_id}.json@@HCR_input
+    model:
+    - module: HCR.FvT.baseline.Train
+      option:
+      - --kfolds 3
+      - --kfold-seed FvT random
+      - --kfold-seed-offsets 0
+      - --training FixedStep
+      - epoch: 20
+        bs_init: 1024
+      - --finetuning FinetuneStep
+      - epoch: 1
+        bs_init: 16384
+    setting:
+    - module: IO
+      option:
+      - output: '{model}'
+  eval_workflow:
+    main:
+      module: evaluate
+      option:
+      - --max-evaluators 3
+      - --device cuda cpu
+    dataset:
+    - module: HCR.FvT.Eval
+      option:
+      - --metadata coffea4bees/metadata/datasets/
+      - --max-workers 8
+      - --data-source detector
+      - --friends "" {eos_prod}/{roast_id}/handoff/classifier_inputs_{roast_id}.json@@HCR_input
+    model:
+    - module: HCR.FvT.baseline.Eval
+      option:
+      - --models
+      - Final
+      - '{model}/result.json'
+    analysis:
+    - module: kfold.Merge
+      option:
+      - --name FvT
+      - --step 100000
+      - --workers 5
+      - --clean
+    setting:
+    - module: IO
+      option:
+      - output: '{FvT}'
+    - module: ml.DataLoader
+      option:
+      - num_workers: 8
+  year_groups:
+    '22_23':
+    - 2022_preEE
+    - 2022_EE
+    - 2023_preBPix
+    - 2023_BPix
+    '24':
+    - '2024'
+  gpu_mem: 96000
+fvt_closure:
+  datasets:
+  - data
+  - TTToHadronic_stitched
+  - TTToSemiLeptonic_stitched
+  - TTTo2L2Nu_stitched
+  plot_config: coffea4bees/plots/metadata/plotsAll_ttHbb.yml
+  known_counts: none
+  known_counts_fatal: false
+svb:
+  gpu_qos: medium
+  train_runtime: 180
+  eos_base: '{eos_prod}/{roast_id}'
+  plot_base: '{web_prod}/{roast_id}/classifier'
+  classifier_config_paths: coffea4bees
+  label: SvB_ttHbb_stitched
+  plot_inputs: true
+  plot_weights: true
+  evaluate: true
+  model: '{eos_base}/classifier/{label}'
+  friend: '{eos_base}/friend/{label}'
+  train_template: 'model: {eos_base}/classifier/{label}, FvT: {eos_base}/friend/FvT_ttHbb_stitched'
+  eval_template: 'model: {eos_base}/classifier/{label}, SvB: {eos_base}/friend/{label}'
+  metadata: '{eos_prod}/{roast_id}/handoff/classifier_inputs_{roast_id}.json@@HCR_input'
+  train_workflow:
+    main:
+      module: train
+      option:
+      - --max-loaders 1
+      - --max-trainers 1
+    model:
+    - module: HCR.SvB.ttHbb.baseline.Train
+      option:
+      - --kfold-seed SvB random
+      - --kfold-seed-offsets 0
+      - --architecture
+      - n_features: 8
+      - --training FixedStep
+      - epoch: 20
+        bs_init: 1024
+      - --finetuning FinetuneStep
+      - epoch: 1
+        bs_init: 16384
+    dataset:
+    - module: HCR.SvB.Background
+      option:
+      - --metadata coffea4bees/metadata/datasets/
+      - --norm 3
+      - --JCM-weight year:2022_preEE {eos_prod}/{roast_id}/handoff/jetCombinatoricModel_SB_Run3_v1_2022_preEE.yml@@JCM_weights
+      - --JCM-weight year:2022_EE {eos_prod}/{roast_id}/handoff/jetCombinatoricModel_SB_Run3_v1_2022_EE.yml@@JCM_weights
+      - --JCM-weight year:2023_preBPix {eos_prod}/{roast_id}/handoff/jetCombinatoricModel_SB_Run3_v1_2023_preBPix.yml@@JCM_weights
+      - --JCM-weight year:2023_BPix {eos_prod}/{roast_id}/handoff/jetCombinatoricModel_SB_Run3_v1_2023_BPix.yml@@JCM_weights
+      - --JCM-weight year:2024 {eos_prod}/{roast_id}/handoff/jetCombinatoricModel_SB_Run3_v1_2024.yml@@JCM_weights
+      - --friends "" {eos_prod}/{roast_id}/handoff/classifier_inputs_{roast_id}.json@@HCR_input
+      - --friends label:data {FvT}/result.json@@analysis.0.merged
+    - module: HCR.ttHbb.Signal
+      option:
+      - --metadata coffea4bees/metadata/datasets/
+      - --friends "" {eos_prod}/{roast_id}/handoff/classifier_inputs_{roast_id}.json@@HCR_input
+    setting:
+    - module: IO
+      option:
+      - output: '{model}'
+  gpu_mem: 64000
+  eval_workflow:
+    main:
+      module: evaluate
+      option:
+      - --max-evaluators 3
+      - --device cuda cpu
+    model:
+    - module: HCR.SvB.ttHbb.baseline.Eval
+      option:
+      - --models
+      - Final
+      - '{model}/result.json'
+    dataset:
+    - module: HCR.ttHbb.Eval
+      option:
+      - --metadata coffea4bees/metadata/datasets/
+      - --data-source detector
+      - --mc-processes ttHbb
+      - --max-workers 8
+      - --friends "" {eos_prod}/{roast_id}/handoff/classifier_inputs_{roast_id}.json@@HCR_input
+    analysis:
+    - module: kfold.Merge
+      option:
+      - --name SvB
+      - --step 100000
+      - --workers 5
+      - --clean
+    setting:
+    - module: IO
+      option:
+      - output: '{SvB}'
+    - module: ml.DataLoader
+      option:
+      - num_workers: 8
+svb_ma:
+  gpu_qos: medium
+  train_runtime: 180
+  eos_base: '{eos_prod}/{roast_id}'
+  plot_base: '{web_prod}/{roast_id}/classifier'
+  classifier_config_paths: coffea4bees
+  label: SvB_MA_ttHbb_stitched
+  plot_inputs: true
+  plot_weights: true
+  evaluate: true
+  compute_binning: true
+  model: '{eos_base}/classifier/{label}'
+  friend: '{eos_base}/friend/{label}'
+  train_template: 'model: {eos_base}/classifier/{label}, FvT: {eos_base}/friend/FvT_ttHbb_stitched'
+  eval_template: 'model: {eos_base}/classifier/{label}, SvB: {eos_base}/friend/{label}'
+  metadata: '{eos_prod}/{roast_id}/handoff/classifier_inputs_{roast_id}.json@@HCR_input'
+  train_workflow:
+    main:
+      module: train
+      option:
+      - --max-loaders 1
+      - --max-trainers 1
+    model:
+    - module: HCR.SvB.ttHbb.baseline.Train
+      option:
+      - --kfold-seed SvB random
+      - --kfold-seed-offsets 0
+      - --architecture
+      - n_features: 8
+        use_kv_proj: true
+        use_attention_gate: true
+      - --training FixedStep
+      - epoch: 20
+        bs_init: 1024
+      - --finetuning FinetuneStep
+      - epoch: 1
+        bs_init: 16384
+    dataset:
+    - module: HCR.SvB.Background
+      option:
+      - --metadata coffea4bees/metadata/datasets/
+      - --norm 3
+      - --JCM-weight year:2022_preEE {eos_prod}/{roast_id}/handoff/jetCombinatoricModel_SB_Run3_v1_2022_preEE.yml@@JCM_weights
+      - --JCM-weight year:2022_EE {eos_prod}/{roast_id}/handoff/jetCombinatoricModel_SB_Run3_v1_2022_EE.yml@@JCM_weights
+      - --JCM-weight year:2023_preBPix {eos_prod}/{roast_id}/handoff/jetCombinatoricModel_SB_Run3_v1_2023_preBPix.yml@@JCM_weights
+      - --JCM-weight year:2023_BPix {eos_prod}/{roast_id}/handoff/jetCombinatoricModel_SB_Run3_v1_2023_BPix.yml@@JCM_weights
+      - --JCM-weight year:2024 {eos_prod}/{roast_id}/handoff/jetCombinatoricModel_SB_Run3_v1_2024.yml@@JCM_weights
+      - --friends "" {eos_prod}/{roast_id}/handoff/classifier_inputs_{roast_id}.json@@HCR_input
+      - --friends label:data {FvT}/result.json@@analysis.0.merged
+    - module: HCR.ttHbb.Signal
+      option:
+      - --metadata coffea4bees/metadata/datasets/
+      - --friends "" {eos_prod}/{roast_id}/handoff/classifier_inputs_{roast_id}.json@@HCR_input
+    setting:
+    - module: IO
+      option:
+      - output: '{model}'
+  gpu_mem: 64000
+  eval_workflow:
+    main:
+      module: evaluate
+      option:
+      - --max-evaluators 3
+      - --device cuda cpu
+    model:
+    - module: HCR.SvB.ttHbb.baseline.Eval
+      option:
+      - --models
+      - Final
+      - '{model}/result.json'
+    dataset:
+    - module: HCR.ttHbb.Eval
+      option:
+      - --metadata coffea4bees/metadata/datasets/
+      - --data-source detector
+      - --mc-processes ttHbb
+      - --max-workers 8
+      - --friends "" {eos_prod}/{roast_id}/handoff/classifier_inputs_{roast_id}.json@@HCR_input
+    analysis:
+    - module: kfold.Merge
+      option:
+      - --name SvB_MA
+      - --step 100000
+      - --workers 5
+      - --clean
+    setting:
+    - module: IO
+      option:
+      - output: '{SvB}'
+    - module: ml.DataLoader
+      option:
+      - num_workers: 8
+analysis_config:
+  processor: coffea4bees/analysis/processors/processor_ttHbb.py
+  dataset_location: coffea4bees/metadata/datasets/
+  friend_file: coffea4bees/metadata/friends/friends_ttHbb_Run3.yml
+  weights_file: coffea4bees/metadata/weights/weights_ttHbb.yml
+  runner:
+    workers: 4
+    worker_memory: 8GB
+    chunksize: 100000
+    min_workers: 50
+    max_workers: 250
+    dashboard_address: 0
+  config:
+    blind: true
+    apply_FvT: true
+    apply_JCM: true
+    apply_trigWeight: true
+    apply_btagSF: true
+    apply_boosted_veto: false
+    apply_lepton_veto: false
+    run_SvB: true
+    SvB_MA: true
+    SvB: null
+    candidates_selection_cfg: coffea4bees/analysis/metadata/candidates_selection_thresholds_ttHbb_corner_veto.yml
+    hist_cuts:
+    - pass_nSelJets_gt6
+    - passLeptonVeto
+    top_reconstruction: fast
+    plot_ttbar_with_weights: true
+    pairing: nominal
+    svb_binning_file: output/ttHbb/PhaseD_SvB_MA/svb_quantiles.json
+    fill_histograms: SvB
+    fourTag_use_tight: true
+    friends:
+      FvT: '{eos_prod}/{roast_id}/friend/FvT_ttHbb_stitched/result.json@@analysis.0.merged'
+      SvB: '{eos_prod}/{roast_id}/friend/SvB_ttHbb_stitched/result.json@@analysis.0.merged'
+      SvB_MA: '{eos_prod}/{roast_id}/friend/SvB_MA_ttHbb_stitched/result.json@@analysis.0.merged'
+plot_config: coffea4bees/plots/metadata/plotsAll_ttHbb.yml
+plot_extra_arguments: ''
+known_counts: none
+known_counts_fatal: false
+known_counts_test: none
+test_chunksize: 30000
+known_counts_full: none
+convert_hist_to_json:
+  histos:
+  - SvB_MA.ps
+  - SvB_MA.ps_ttHbb
+make_combine_inputs:
+  rebin: 12
+  stat_only: --stat_only
+  unify_background: true
+channels:
+  inclusive:
+    signallabel: ttHbb
+    othersignal: ''
+    variable: SvB_MA.ps_ttHbb
+    signal: ttHbb
+    closure_subdir: ttHbb
+    region: SR
+    cut: sum
+    rebin: 24
+    stat_only: false
+    metadata: coffea4bees/stats_analysis/metadata/ttHbb_run3.yml
+    combine_flags: --three_tag threeTag --four_tag fourTag --region SR --blind
+  lepton_veto:
+    signallabel: ttHbb
+    othersignal: ''
+    variable: SvB_MA.ps_ttHbb
+    signal: ttHbb
+    closure_subdir: ttHbb
+    region: SR
+    cut: passLeptonVeto
+    rebin: 24
+    stat_only: false
+    metadata: coffea4bees/stats_analysis/metadata/ttHbb_run3.yml
+    combine_flags: --three_tag threeTag --four_tag fourTag --region SR --blind
+  jets_gt6:
+    signallabel: ttHbb
+    othersignal: ''
+    variable: SvB_MA.ps_ttHbb
+    signal: ttHbb
+    closure_subdir: ttHbb
+    region: SR
+    cut: pass_nSelJets_gt6
+    rebin: 24
+    stat_only: false
+    metadata: coffea4bees/stats_analysis/metadata/ttHbb_run3.yml
+    combine_flags: --three_tag threeTag --four_tag fourTag --region SR --blind
+  jets_gt6_lepton_veto:
+    signallabel: ttHbb
+    othersignal: ''
+    variable: SvB_MA.ps_ttHbb
+    signal: ttHbb
+    closure_subdir: ttHbb
+    region: SR
+    cut: pass_nSelJets_gt6_passLeptonVeto
+    rebin: 24
+    stat_only: false
+    metadata: coffea4bees/stats_analysis/metadata/ttHbb_run3.yml
+    combine_flags: --three_tag threeTag --four_tag fourTag --region SR --blind
+years:
+- 2022_preEE
+- 2022_EE
+- 2023_preBPix
+- 2023_BPix
+- '2024'
+year_eras:
+  2022_preEE:
+  - B
+  - C
+  - D
+  2022_EE:
+  - E
+  - F
+  - G
+  2023_preBPix:
+  - C01
+  - C02
+  - C11
+  - C12
+  - C3
+  - C4
+  2023_BPix:
+  - D1
+  - D2
+  '2024':
+  - C
+  - D
+  - E
+  - F
+  - G
+  - H
+  - I2
+  - I3
+tag: Run3_v1
+fourTag_use_tight: true

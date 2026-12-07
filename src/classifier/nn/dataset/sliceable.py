@@ -68,6 +68,15 @@ class NamedTensorDataset(SliceableDataset[dict[str, torch.Tensor]]):
     def datasets(self):
         return self._tensors
 
+    @property
+    def device(self) -> torch.device:
+        for t in self._tensors.values():
+            return t.device
+        return torch.device("cpu")
+
+    def to(self, device) -> NamedTensorDataset:
+        return NamedTensorDataset(**{k: v.to(device) for k, v in self._tensors.items()})
+
 
 class SliceLoaderLite(Generic[_BatchT]):
     def __init__(
@@ -94,6 +103,8 @@ class SliceLoaderLite(Generic[_BatchT]):
         if self.shuffle:
             rng = np.random.Generator(np.random.PCG64(self.seed))
             indices = torch.from_numpy(rng.permutation(ndata))
+            if isinstance(data, NamedTensorDataset) and data.device.type == "cuda":
+                indices = indices.to(data.device)
         for i in range(0, ndata, nbatch):
             if self.drop_last and (i + nbatch) > ndata:
                 break
