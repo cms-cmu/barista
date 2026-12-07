@@ -359,8 +359,7 @@
   btagSF: '/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run3-22CDSep23-Summer22-NanoAODv12/2025-08-20/btagging.json.gz'
   btagWP:   # https://btv-wiki.docs.cern.ch/ScaleFactors/Run3Summer22/#ak4-b-tagging
     #L: 0.047
-    L: 0.19
-    #L: 0.113
+    L: 0.113    
     #L: 0.146
     M: 0.245
     T: 0.6734
@@ -424,8 +423,7 @@
   btagSF: '/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run3-22EFGSep23-Summer22EE-NanoAODv12/2025-08-20/btagging.json.gz'
   btagWP:  #https://btv-wiki.docs.cern.ch/ScaleFactors/Run3Summer22EE/#ak4-b-tagging
     #L: 0.0499
-    L: 0.20
-    #L: 0.1201
+    L: 0.1201
     #L: 0.1552 
     M: 0.2605
     T: 0.6915
@@ -489,8 +487,7 @@
   btagSF: '/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run3-23CSep23-Summer23-NanoAODv12/2025-08-20/btagging.json.gz'
   btagWP: #https://btv-wiki.docs.cern.ch/ScaleFactors/Run3Summer23/#ak4-b-tagging
     #L: 0.0358
-    L: 0.15
-    #L: 0.08777
+    L: 0.08777
     #L: 0.11375
     M: 0.1917
     T: 0.6172
@@ -554,8 +551,7 @@
   btagSF: '/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run3-23DSep23-Summer23BPix-NanoAODv12/2025-08-20/btagging.json.gz'
   btagWP: #https://btv-wiki.docs.cern.ch/ScaleFactors/Run3Summer23BPix/#ak4-b-tagging
     #L: 0.0359
-    L: 0.15
-    #L: 0.0879
+    L: 0.0879
     #L: 0.1139
     M: 0.1919
     T: 0.6133
@@ -619,8 +615,7 @@
   btagSF: '/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/2026-01-30/btagging.json.gz'
   btagWP: #https://btv-wiki.docs.cern.ch/ScaleFactors/Run3Summer24/#ak4-b-tagging
     #L: 0.0246
-    L: 0.10
-    #L: 0.0602 # PLACEHOLDER, TO BE UPDATED BASED ON THE NUMBER OF EVENTS IN THE 3B REGION
+    L: 0.0602 # PLACEHOLDER, TO BE UPDATED BASED ON THE NUMBER OF EVENTS IN THE 3B REGION
     M: 0.1272
     T: 0.4648    
   btag_uncertainties:
