@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# roast lowpt_run3_20261119_ebe2baa-8a8a764 step F -- generated 2026-11-21 10:37:14
+# roast lowpt_run3_20261119_ebe2baa-8a8a764 step F -- generated 2026-12-04 16:28:05
 # Everything lives in main() so bash parses the whole file before executing: a later
 # regeneration of this script cannot derail a run that is already in progress.
 main() {
@@ -33,7 +33,7 @@ command -v voms-proxy-info >/dev/null && voms-proxy-info --file proxy/x509_proxy
 echo "=== generating rulegraph SVG ===" | tee -a "$LOG"
 ./run_container snakemake --rulegraph -s coffea4bees/workflows/Snakefile_PhaseF.smk --configfile roasts/lowpt_run3_20261119_ebe2baa-8a8a764/config.yml --config roast_id=lowpt_run3_20261119_ebe2baa-8a8a764 eos_prod=root://cmseos.fnal.gov//store/user/algomez/HH4b_lowpt_prod web_prod=root://eosuser.cern.ch//eos/user/a/algomez/www/HH4b_lowpt/prod 2>/dev/null | sed -n '/^digraph /,$p' | dot -Tsvg > "logs/F_rulegraph.svg" 2>/dev/null || true
 # 2. Run workflow
-./run_container snakemake -s coffea4bees/workflows/Snakefile_PhaseF.smk --configfile roasts/lowpt_run3_20261119_ebe2baa-8a8a764/config.yml --cores 4 --jobs 4 --printshellcmds --config roast_id=lowpt_run3_20261119_ebe2baa-8a8a764 eos_prod=root://cmseos.fnal.gov//store/user/algomez/HH4b_lowpt_prod web_prod=root://eosuser.cern.ch//eos/user/a/algomez/www/HH4b_lowpt/prod --latency-wait 120 2>&1 | tee -a "$LOG"
+./run_container snakemake -s coffea4bees/workflows/Snakefile_PhaseF.smk --configfile roasts/lowpt_run3_20261119_ebe2baa-8a8a764/config.yml --cores 4 --jobs 4 --printshellcmds --config roast_id=lowpt_run3_20261119_ebe2baa-8a8a764 eos_prod=root://cmseos.fnal.gov//store/user/algomez/HH4b_lowpt_prod web_prod=root://eosuser.cern.ch//eos/user/a/algomez/www/HH4b_lowpt/prod 2>&1 | tee -a "$LOG"
 RC=${PIPESTATUS[0]}
 echo "=== roast lowpt_run3_20261119_ebe2baa-8a8a764 step F exit $RC $(date) ===" | tee -a "$LOG"
 echo "$RC" > "$EXIT"

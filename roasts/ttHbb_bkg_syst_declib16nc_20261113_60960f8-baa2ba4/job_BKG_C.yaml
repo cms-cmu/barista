@@ -26,6 +26,7 @@ spec:
                 operator: NotIn
                 values:
                 - tu.gp-engine.greatplains.net
+                - k8s-chase-ci-03.calit2.optiputer.net
       containers:
       - name: orchestrator
         image: docker.io/snakemake/snakemake:v9.27.0
@@ -35,12 +36,19 @@ spec:
         args:
         - |
           set -e
-          echo "=== roast ttHbb_bkg_syst_declib16nc_20261113_60960f8-baa2ba4 step BKG_C start $(date) on Nautilus ==="
+          echo "=== roast ttHbb_bkg_syst_declib16nc_20261113_60960f8-baa2ba4 step BKG_C start $(date) on nautilus ==="
           pip install --no-cache-dir --quiet snakemake-executor-plugin-cluster-generic fsspec fsspec-xrootd
           mkdir -p /etc/grid-security && ln -sfn /workspace/shared/certificates /etc/grid-security/certificates
-          export X509_USER_PROXY="$PWD/proxy/x509_proxy"
+          export X509_CERT_DIR=/etc/grid-security/certificates
+          if [ -s "$PWD/proxy/x509_proxy" ]; then
+              install -m 600 "$PWD/proxy/x509_proxy" /tmp/x509_proxy
+              export X509_USER_PROXY=/tmp/x509_proxy
+          else
+              export X509_USER_PROXY="$PWD/proxy/x509_proxy"
+          fi
           export PATH=/workspace/shared/bin:$PATH
           export NAUTILUS_WORKDIR=/workspace/users/algomez/prod/ttHbb_bkg_syst_declib16nc_20261113_60960f8-baa2ba4/barista
+          export NAUTILUS_NAMESPACE=cms-cmu
           export CLASSIFIER_CONFIG_PATHS=coffea4bees
           export ROAST_ID="ttHbb_bkg_syst_declib16nc_20261113_60960f8-baa2ba4"
           export ROAST_STEP="BKG_C"
@@ -52,12 +60,12 @@ spec:
           rm -rf .snakemake/locks/* 2>/dev/null || true
           mkdir -p .snakemake/locks
 
-          snakemake --rulegraph -s coffea4bees/workflows/Snakefile_bkg_syst_C.smk --configfile roasts/ttHbb_bkg_syst_declib16nc_20261113_60960f8-baa2ba4/config.yml --profile software/snakemake/profiles/nautilus 2>/dev/null | dot -Tsvg > "logs/BKG_C_rulegraph.svg" 2>/dev/null || true
-          snakemake -s coffea4bees/workflows/Snakefile_bkg_syst_C.smk --configfile roasts/ttHbb_bkg_syst_declib16nc_20261113_60960f8-baa2ba4/config.yml --profile software/snakemake/profiles/nautilus --jobs 16 --printshellcmds --config roast_id=ttHbb_bkg_syst_declib16nc_20261113_60960f8-baa2ba4 eos_prod=root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod web_prod=root://eosuser.cern.ch//eos/user/a/algomez/www/ttHbb/prod 2>&1 | tee "$LOG"
+          snakemake --rulegraph -s coffea4bees/workflows/Snakefile_bkg_syst_C.smk output/ttHbb_bkg_syst_declib16nc_20261113_60960f8-baa2ba4/bkg_syst_C_FvT/friends_ttbar/friends_FvT_ttHbb_bkg_syst_declib16nc_v0.json --configfile roasts/ttHbb_bkg_syst_declib16nc_20261113_60960f8-baa2ba4/config.yml --profile software/snakemake/profiles/nautilus 2>/dev/null | sed -n '/^digraph /,$p' | dot -Tsvg > "logs/BKG_C_rulegraph.svg" 2>/dev/null || true
+          snakemake -s coffea4bees/workflows/Snakefile_bkg_syst_C.smk output/ttHbb_bkg_syst_declib16nc_20261113_60960f8-baa2ba4/bkg_syst_C_FvT/friends_ttbar/friends_FvT_ttHbb_bkg_syst_declib16nc_v0.json --configfile roasts/ttHbb_bkg_syst_declib16nc_20261113_60960f8-baa2ba4/config.yml --profile software/snakemake/profiles/nautilus --jobs 16 --printshellcmds --config roast_id=ttHbb_bkg_syst_declib16nc_20261113_60960f8-baa2ba4 eos_prod=root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod web_prod=root://eosuser.cern.ch//eos/user/a/algomez/www/ttHbb/prod 2>&1 | tee "$LOG"
           RC=${PIPESTATUS[0]}
           echo "$RC" > "$EXIT"
           if [ "$RC" = "0" ]; then
-              snakemake --summary -s coffea4bees/workflows/Snakefile_bkg_syst_C.smk --configfile roasts/ttHbb_bkg_syst_declib16nc_20261113_60960f8-baa2ba4/config.yml --profile software/snakemake/profiles/nautilus > "logs/BKG_C_summary.txt" 2>/dev/null || true
+              snakemake --summary -s coffea4bees/workflows/Snakefile_bkg_syst_C.smk output/ttHbb_bkg_syst_declib16nc_20261113_60960f8-baa2ba4/bkg_syst_C_FvT/friends_ttbar/friends_FvT_ttHbb_bkg_syst_declib16nc_v0.json --configfile roasts/ttHbb_bkg_syst_declib16nc_20261113_60960f8-baa2ba4/config.yml --profile software/snakemake/profiles/nautilus > "logs/BKG_C_summary.txt" 2>/dev/null || true
           fi
           echo "=== roast ttHbb_bkg_syst_declib16nc_20261113_60960f8-baa2ba4 step BKG_C exit $RC $(date) ===" | tee -a "$LOG"
           exit $RC
@@ -66,8 +74,8 @@ spec:
             cpu: "2"
             memory: "4Gi"
           requests:
-            cpu: "2"
-            memory: "4Gi"
+            cpu: "500m"
+            memory: "2Gi"
         volumeMounts:
         - mountPath: /workspace
           name: ceph-storage

@@ -534,7 +534,7 @@
       "ok": false
     },
     {
-      "ts": "2026-11-23 11:43:27",
+      "ts": "2026-11-23 11:44:56",
       "event": "archive",
       "host": "cmslpc",
       "ok": true
@@ -544,7 +544,7 @@
   "category": "ttHbb_bkg_syst",
   "archive": {
     "eos": "root://cmseos.fnal.gov//store/user/algomez/HH4b_prod/ttHbb_bkg_syst_declib16nc_nTightLeptons_20261122_c35c3c8-6bfe7c9",
-    "ts": "2026-11-23 11:43:27",
+    "ts": "2026-11-23 11:44:56",
     "ok": true
   }
 }

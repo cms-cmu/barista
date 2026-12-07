@@ -230,6 +230,19 @@
           "window": "lowpt_run3_ebe2baa-8a8a764_F",
           "ssh": "algomez@cmslpc347.fnal.gov",
           "config_sha256": "ceda4541e8db"
+        },
+        {
+          "ts": "2026-12-04 16:28:07",
+          "cores": 4,
+          "extra": "",
+          "user_extra": "",
+          "targets": "",
+          "dry_run": false,
+          "test": false,
+          "resume": false,
+          "window": "lowpt_run3_ebe2baa-8a8a764_F",
+          "ssh": "algomez@cmslpc347.fnal.gov",
+          "config_sha256": "ceda4541e8db"
         }
       ]
     }
@@ -248,7 +261,7 @@
   "publish": {
     "eos": "/eos/user/a/algomez/www/HH4b_lowpt/prod/lowpt_run3_20261119_ebe2baa-8a8a764",
     "url": "https://plotsalgomez.webtest.cern.ch/HH4b_lowpt/prod/lowpt_run3_20261119_ebe2baa-8a8a764/",
-    "ts": "2026-11-23 16:26:14",
+    "ts": "2026-12-04 18:22:27",
     "ok": true,
     "pages": [
       "logs/B_rulegraph.svg",
@@ -268,11 +281,6 @@
       "output/lowpt_SvB/plots/analyze/index.html",
       "output/lowpt_SvB/plots/index.html",
       "output/lowpt_SvB/yields.html",
-      "output/run3_lowpt/FvT_closure/cutflow_FvT_closure.html",
-      "output/run3_lowpt/FvT_closure/plots_FvT_closure/index.html",
-      "output/run3_lowpt/FvT_closure/plots_ttbar3b_MC_vs_d3/index.html",
-      "output/run3_lowpt/FvT_closure/plots_ttbar_MC_vs_d3/index.html",
-      "output/run3_lowpt/FvT_closure/ttbar_MC_vs_d3_cutflow.html",
       "output/run3_lowpt/PhaseB_1_computeJCM/cutflow_NoJCM.html",
       "output/run3_lowpt/PhaseB_1_computeJCM/cutflow_wJCM.html",
       "output/run3_lowpt/PhaseB_1_computeJCM/plots_wJCM/index.html",
@@ -388,6 +396,18 @@
     },
     {
       "ts": "2026-11-23 16:26:14",
+      "event": "publish",
+      "host": "cmslpc",
+      "ok": true
+    },
+    {
+      "ts": "2026-12-04 16:28:07",
+      "event": "submit",
+      "step": "F",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-04 18:22:27",
       "event": "publish",
       "host": "cmslpc",
       "ok": true
