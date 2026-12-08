@@ -214,12 +214,27 @@ def build_k8s_job_yaml(job_name, jobscript_content, gpus=1, cpus=4, mem_gb=24, l
             template_labels_block = "    metadata:\n      labels:\n" + "\n".join(lines)
 
     if "evaluate" in rule.lower():
-        eval_cpu = int(os.environ.get("NAUTILUS_EVAL_CPU", 4))
-        req_cpu = max(int(cpus), eval_cpu)
+        cfg_cpu = config.get("eval_threads") or config.get("eval_cpu")
+        env_cpu = os.environ.get("NAUTILUS_EVAL_CPU")
+        if cfg_cpu is not None:
+            req_cpu = max(int(cfg_cpu), 1)
+        elif env_cpu:
+            req_cpu = max(int(env_cpu), 1)
+        else:
+            req_cpu = max(int(cpus), 8)
         lim_cpu = req_cpu
-        # Default evaluate memory to 32 Gi (sufficient for single-pass friend tree eval while scheduling faster on Nautilus)
-        eval_gb = int(os.environ.get("NAUTILUS_EVAL_MEM_GB", 32))
-        req_mem = f"{max(int(mem_gb), eval_gb)}Gi"
+
+        cfg_mem_gb = config.get("eval_mem_gb")
+        if cfg_mem_gb is None and config.get("eval_mem") is not None:
+            cfg_mem_gb = max(4, (int(config["eval_mem"]) + 1023) // 1024)
+        env_mem_gb = os.environ.get("NAUTILUS_EVAL_MEM_GB")
+        if cfg_mem_gb is not None:
+            req_mem = f"{max(int(cfg_mem_gb), 4)}Gi"
+        elif env_mem_gb:
+            req_mem = f"{max(int(env_mem_gb), 4)}Gi"
+        else:
+            # Default to 48 Gi to prevent full-dataset friend tree OOM
+            req_mem = f"{max(int(mem_gb), 48)}Gi"
         lim_mem = req_mem
     else:
         req_cpu = max(int(cpus), 1)
