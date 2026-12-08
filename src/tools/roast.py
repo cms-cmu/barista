@@ -1999,8 +1999,16 @@ def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args
         extra_env_lines.append(f"                  export NAUTILUS_IMAGE={shlex.quote(str(hc['image']))}")
     if "enable_cvmfs" in hc:
         extra_env_lines.append(f"                  export NAUTILUS_ENABLE_CVMFS={'true' if hc['enable_cvmfs'] else 'false'}")
-    if hc.get("eval_mem_gb"):
-        extra_env_lines.append(f"                  export NAUTILUS_EVAL_MEM_GB={int(hc['eval_mem_gb'])}")
+    eval_cpu = cfg.get("eval_threads") or cfg.get("eval_cpu") or hc.get("eval_cpu")
+    if eval_cpu:
+        extra_env_lines.append(f"                  export NAUTILUS_EVAL_CPU={int(eval_cpu)}")
+    eval_mem_gb = cfg.get("eval_mem_gb")
+    if eval_mem_gb is None and cfg.get("eval_mem") is not None:
+        eval_mem_gb = max(4, (int(cfg["eval_mem"]) + 1023) // 1024)
+    if eval_mem_gb is None:
+        eval_mem_gb = hc.get("eval_mem_gb")
+    if eval_mem_gb:
+        extra_env_lines.append(f"                  export NAUTILUS_EVAL_MEM_GB={int(eval_mem_gb)}")
     extra_env_block = "\n".join(extra_env_lines)
 
     # RFC 1123 / Kubernetes label value must be at most 63 chars
