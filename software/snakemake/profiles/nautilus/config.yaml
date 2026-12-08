@@ -18,7 +18,7 @@ default-resources:
 
 set-threads:
   train: 6
-  evaluate: 6
+  evaluate: 4
   evaluate_split: 4
 
 set-resources:
@@ -27,7 +27,7 @@ set-resources:
     cpu: 6
   evaluate:
     gpus: 1
-    cpu: 6
+    cpu: 4
   evaluate_split:
     gpus: 1
     cpu: 4

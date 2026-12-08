@@ -214,11 +214,11 @@ def build_k8s_job_yaml(job_name, jobscript_content, gpus=1, cpus=4, mem_gb=24, l
             template_labels_block = "    metadata:\n      labels:\n" + "\n".join(lines)
 
     if "evaluate" in rule.lower():
-        eval_cpu = int(os.environ.get("NAUTILUS_EVAL_CPU", 8))
+        eval_cpu = int(os.environ.get("NAUTILUS_EVAL_CPU", 4))
         req_cpu = max(int(cpus), eval_cpu)
         lim_cpu = req_cpu
-        # the profile's evaluate mem_mb, defaulted to 48 Gi to prevent full-dataset friend tree OOM
-        eval_gb = int(os.environ.get("NAUTILUS_EVAL_MEM_GB", 48))
+        # Default evaluate memory to 32 Gi (sufficient for single-pass friend tree eval while scheduling faster on Nautilus)
+        eval_gb = int(os.environ.get("NAUTILUS_EVAL_MEM_GB", 32))
         req_mem = f"{max(int(mem_gb), eval_gb)}Gi"
         lim_mem = req_mem
     else:
