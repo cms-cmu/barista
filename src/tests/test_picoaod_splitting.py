@@ -216,5 +216,113 @@ class TestPicoAODChunkReuse(unittest.TestCase):
         self.assertNotIn("_extras_json", reused)
 
 
+class TestIntegrityCheckParallel(unittest.TestCase):
+    def test_parallel_has_no_events_and_completion_log(self):
+        """integrity_check checks missing input files concurrently and logs completion."""
+        import logging
+        import threading
+        from unittest.mock import patch
+        from src.skimmer.picoaod import integrity_check
+
+        n_empty = 4
+        empty_files = [f"/fake/path/empty_{i}.root" for i in range(n_empty)]
+        real_missing = "/fake/path/missing_nonempty.root"
+        present_file = "/fake/path/present.root"
+
+        fileset = {
+            "ds_a": {"files": [present_file, *empty_files[:2]]},
+            "ds_b": {"files": [*empty_files[2:], real_missing]},
+        }
+        output = {
+            "ds_a": {"files": [], "source": {present_file: [(0, 100)]}},
+            "ds_b": {"files": [], "source": {}},
+        }
+
+        # Barrier requires at least 4 threads to enter _has_no_events concurrently;
+        # sequential execution would time out and raise BrokenBarrierError.
+        barrier = threading.Barrier(n_empty, timeout=5.0)
+        checked = []
+        lock = threading.Lock()
+
+        def fake_has_no_events(file):
+            s = str(file)
+            with lock:
+                checked.append(s)
+            if "empty_" in s:
+                barrier.wait()
+                return True
+            return False
+
+        with patch("src.skimmer.picoaod._has_no_events", side_effect=fake_has_no_events):
+            with self.assertLogs(level=logging.INFO) as cm:
+                res, complete = integrity_check(fileset, output, max_workers=8)
+
+        self.assertFalse(complete)
+        self.assertEqual(len(checked), n_empty + 1)
+        self.assertEqual(res["ds_b"]["missing"]["file_missing"], [real_missing])
+        self.assertTrue(
+            any("Integrity check finished in" in msg for msg in cm.output),
+            f"Expected completion log message, got: {cm.output}",
+        )
+
+    def test_all_missing_files_empty_marks_complete(self):
+        """Missing input files that all have zero events keep complete=True."""
+        from unittest.mock import patch
+        from src.skimmer.picoaod import integrity_check
+
+        fileset = {
+            "ds_a": {"files": ["/fake/empty_0.root", "/fake/empty_1.root"]},
+        }
+        output = {
+            "ds_a": {"files": [], "source": {}},
+        }
+
+        with patch("src.skimmer.picoaod._has_no_events", return_value=True) as mock_check:
+            res, complete = integrity_check(fileset, output, max_workers=4)
+
+        self.assertTrue(complete)
+        self.assertEqual(mock_check.call_count, 2)
+        self.assertEqual(res["ds_a"]["missing"], {})
+
+    def test_missing_dict_isolated_per_dataset(self):
+        """Each dataset gets its own missing dict without overwriting other datasets."""
+        from unittest.mock import patch
+        from src.skimmer.picoaod import integrity_check
+
+        fileset = {
+            "ds_a": {"files": ["/fake/a_missing.root"]},
+            "ds_b": {"files": ["/fake/b_ok.root"]},
+            "ds_c": {"files": ["/fake/c_missing.root"]},
+        }
+        output = {
+            "ds_a": {"files": [], "source": {}},
+            "ds_b": {"files": [], "source": {"/fake/b_ok.root": [(0, 10)]}},
+            "ds_c": {"files": [], "source": {}},
+        }
+
+        with patch("src.skimmer.picoaod._has_no_events", return_value=False):
+            res, complete = integrity_check(fileset, output, max_workers=4)
+
+        self.assertFalse(complete)
+        self.assertEqual(res["ds_a"]["missing"], {"file_missing": ["/fake/a_missing.root"]})
+        self.assertEqual(res["ds_b"]["missing"], {})
+        self.assertEqual(res["ds_c"]["missing"], {"file_missing": ["/fake/c_missing.root"]})
+
+    def test_fetch_metadata_uses_num_entries_for_data(self):
+        """_fetch_metadata counts data events from TTree num_entries and reports bad files."""
+        from src.skimmer.picoaod import _fetch_metadata
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            data_file = os.path.join(tmpdir, "data.root")
+            with uproot.recreate(data_file) as f:
+                f["Events"] = {"event": np.arange(42, dtype=np.int64)}
+
+            res = _fetch_metadata("data_ds", data_file)
+            self.assertEqual(res, {"data_ds": {"count": 42.0}})
+
+            bad_res = _fetch_metadata("data_ds", os.path.join(tmpdir, "nonexistent.root"))
+            self.assertIn("bad_files", bad_res["data_ds"])
+
+
 if __name__ == "__main__":
     unittest.main()

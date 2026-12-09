@@ -4,9 +4,10 @@ import gc
 import json
 import logging
 import re
+import time
 import uuid
 from abc import abstractmethod
-from concurrent.futures import Future, ProcessPoolExecutor
+from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
 from itertools import chain
 from typing import Iterable
 
@@ -372,10 +373,10 @@ class PicoAOD(ProcessorABC):
         pass
 
 
-def _fetch_metadata(dataset: str, path: PathLike, dask: bool = False):
+def _fetch_metadata(dataset: str, path: PathLike):
     try:
-        with uproot.open(path) as f:
-            if "genEventCount" in f["Runs"].keys():
+        with uproot.open(path, timeout=120) as f:
+            if "Runs" in f and "genEventCount" in f["Runs"].keys():
                 data = f["Runs"].arrays(
                     ["genEventCount", "genEventSumw", "genEventSumw2"]
                 )
@@ -391,9 +392,9 @@ def _fetch_metadata(dataset: str, path: PathLike, dask: bool = False):
                     }
                 }
             else:
-                data = f["Events"].arrays(["event"])
-                return {dataset: {"count": float(ak.num(data["event"], axis=0))}}
-    except:
+                return {dataset: {"count": float(f["Events"].num_entries)}}
+    except Exception as e:
+        logging.warning(f'Could not fetch metadata for "{path}": {e}')
         return {dataset: {"bad_files": [str(EOS(path))]}}
 
 
@@ -405,9 +406,7 @@ def fetch_metadata(
             tasks: list[Future] = []
             for dataset, files in fileset.items():
                 for file in files["files"]:
-                    tasks.append(
-                        executor.submit(_fetch_metadata, dataset, file, dask=dask)
-                    )
+                    tasks.append(executor.submit(_fetch_metadata, dataset, file))
             results = [task.result() for task in tasks]
     else:
         from dask import delayed
@@ -416,7 +415,7 @@ def fetch_metadata(
         results = []
         for dataset, files in fileset.items():
             for file in files["files"]:
-                results.append(func(dataset, file, dask=dask))
+                results.append(func(dataset, file))
     return results
 
 
@@ -436,21 +435,47 @@ def integrity_check(
     fileset: dict[str, dict[str, list[str]]],
     output: dict[str, dict[str, dict[str, list[tuple[int, int]]]]],
     num_entries: dict[str, dict[str, int]] = None,
+    max_workers: int = 16,
 ):
+    t0 = time.monotonic()
     complete = True
     logging.info("Checking integrity of the picoAOD...")
     empty_datasets = {d for d, v in fileset.items() if len(v.get("files", [])) == 0}
     diff = (set(fileset) - set(output)) - empty_datasets
-    miss_dict = {}
+    base_missing = {}
     if diff:
         logging.error(f"The whole dataset is missing: {diff}")
         complete = False
-        miss_dict["dataset_missing"] = list(diff)
+        base_missing["dataset_missing"] = list(diff)
+
+    dataset_io: dict[str, tuple[list[EOS], dict[EOS, list[tuple[int, int]]]]] = {}
+    missing_to_check: list[EOS] = []
+    seen_missing: set[EOS] = set()
     for dataset in output:
         if len(output[dataset]["files"]) == 0:
             logging.warning(f'No file is saved for "{dataset}"')
-        inputs = map(EOS, fileset[dataset]["files"])
+        inputs = [EOS(f) for f in fileset[dataset]["files"]]
         outputs = {EOS(k): v for k, v in output[dataset]["source"].items()}
+        dataset_io[dataset] = (inputs, outputs)
+        for file in inputs:
+            if file not in outputs and file not in seen_missing:
+                seen_missing.add(file)
+                missing_to_check.append(file)
+
+    no_events: dict[EOS, bool] = {}
+    if missing_to_check:
+        workers = min(max_workers, len(missing_to_check))
+        logging.info(
+            f"Checking {len(missing_to_check)} missing input file(s) for zero events "
+            f"(max_workers={workers})..."
+        )
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            no_events = dict(
+                zip(missing_to_check, executor.map(_has_no_events, missing_to_check))
+            )
+
+    for dataset in output:
+        inputs, outputs = dataset_io[dataset]
         ns = (
             None
             if num_entries is None
@@ -459,7 +484,7 @@ def integrity_check(
         file_missing = []
         chunk_missing = []
         for file in inputs:
-            if file not in outputs and _has_no_events(file):
+            if file not in outputs and no_events.get(file, False):
                 logging.info(f'Input file has no events, nothing to skim: "{file}"')
             elif file not in outputs:
                 logging.error(f'The whole file is missing in outputs: "{file}"')
@@ -482,12 +507,19 @@ def integrity_check(
                     stop = _stop
                 if start != stop:
                     merged.append([start, stop])
+        ds_missing = dict(base_missing)
         if file_missing:
-            miss_dict["file_missing"] = file_missing
+            ds_missing["file_missing"] = file_missing
         if chunk_missing:
-            miss_dict["chunk_missing"] = chunk_missing
+            ds_missing["chunk_missing"] = chunk_missing
         output[dataset].pop("source")
-        output[dataset]["missing"] = miss_dict
+        output[dataset]["missing"] = ds_missing
+
+    logging.info(
+        f"Integrity check finished in {time.monotonic() - t0:.1f}s "
+        f"(complete={complete}, datasets={len(output)}, "
+        f"checked_missing_files={len(missing_to_check)})"
+    )
     return output, complete
 
 
@@ -499,18 +531,40 @@ def resize(
     dask: bool = True,
     pico_base_name: str = _PICOAOD,
     clean_source: bool = True,
+    max_workers: int = 16,
 ):
     base = EOS(base_path)
     transform = NanoAOD(regular=False, jagged=True)
-    for dataset, chunks in output.items():
-        if len(chunks["files"]) > 0:
-            output[dataset]["files"] = merge.resize(
-                base / dataset / f"{pico_base_name}{_ROOT}",
-                *chunks["files"],
-                step=step,
-                chunk_size=chunk_size,
-                reader_options={"transform": transform},
-                clean_source=clean_source,
-                dask=dask,
+    datasets = [dataset for dataset, chunks in output.items() if len(chunks["files"]) > 0]
+
+    def _resize_one(dataset: str):
+        t0 = time.monotonic()
+        n_src = len(output[dataset]["files"])
+        res = merge.resize(
+            base / dataset / f"{pico_base_name}{_ROOT}",
+            *output[dataset]["files"],
+            step=step,
+            chunk_size=chunk_size,
+            reader_options={"transform": transform},
+            clean_source=clean_source,
+            dask=dask,
+        )
+        if not dask:
+            logging.info(
+                f'Resized "{dataset}": {n_src} -> {len(res)} chunk(s) '
+                f"in {time.monotonic() - t0:.1f}s"
             )
+        return dataset, res
+
+    if not dask and len(datasets) > 1:
+        workers = min(max_workers, len(datasets))
+        logging.info(
+            f"Resizing {len(datasets)} dataset(s) concurrently (max_workers={workers})..."
+        )
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            for dataset, res in executor.map(_resize_one, datasets):
+                output[dataset]["files"] = res
+    else:
+        for dataset in datasets:
+            _, output[dataset]["files"] = _resize_one(dataset)
     return output
