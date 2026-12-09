@@ -263,12 +263,77 @@ def process_skimming_output(output, fileset, configs, config_runner, args, clien
     # Remove the source chunks here, once the merged chunks are back on the client, not in a dask
     # clean task: if a worker holding a merged chunk dies before the gather, dask recomputes that
     # merge and it fails ("Unable to open file") because clean already deleted its sources.
-    sources = [chunk.path for chunks in output.values() for chunk in chunks["files"]]
-    output = compute_with_client(client, resize, clean_source=False, **kwargs)
-    merged = {str(f.path) for chunks in output.values() for f in chunks["files"]}
     from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(16) as pool:
-        list(pool.map(lambda p: p.rm(), [p for p in sources if str(p) not in merged]))
+
+    src_counts = {ds: len(chunks["files"]) for ds, chunks in output.items()}
+    sources = [chunk.path for chunks in output.values() for chunk in chunks["files"]]
+
+    t_resize = time.monotonic()
+    if client is not None:
+        from dask.distributed import as_completed
+
+        output = resize(dask=True, clean_source=False, **kwargs)
+        delayed_tasks = []
+        task_meta = []
+        merged_by_dataset = {}
+        remaining = {}
+        for ds, chunks in output.items():
+            if len(chunks["files"]) > 0:
+                merged_by_dataset[ds] = [None] * len(chunks["files"])
+                remaining[ds] = len(chunks["files"])
+                for idx, task in enumerate(chunks["files"]):
+                    delayed_tasks.append(task)
+                    task_meta.append((ds, idx))
+
+        n_datasets = len(remaining)
+        if delayed_tasks:
+            logging.info(
+                f"Resizing {n_datasets} dataset(s) via Dask "
+                f"({len(sources)} source chunk(s) -> {len(delayed_tasks)} merged chunk(s))..."
+            )
+            futures = client.compute(delayed_tasks, retries=3)
+            future_map: dict = {}
+            for fut, meta in zip(futures, task_meta):
+                future_map.setdefault(fut, []).append(meta)
+
+            done_datasets = 0
+            for future in as_completed(futures):
+                res = future.result()
+                for ds, idx in future_map[future]:
+                    merged_by_dataset[ds][idx] = res
+                    remaining[ds] -= 1
+                    if remaining[ds] == 0:
+                        output[ds]["files"] = merged_by_dataset[ds]
+                        done_datasets += 1
+                        logging.info(
+                            f'Resized "{ds}": {src_counts[ds]} -> {len(merged_by_dataset[ds])} chunk(s) '
+                            f"in {time.monotonic() - t_resize:.1f}s "
+                            f"({done_datasets}/{n_datasets} datasets)"
+                        )
+            logging.info(
+                f"Finished resizing {n_datasets} dataset(s) in {time.monotonic() - t_resize:.1f}s"
+            )
+    else:
+        output = resize(dask=False, clean_source=False, **kwargs)
+        n_datasets = sum(1 for c in src_counts.values() if c > 0)
+        if n_datasets > 0:
+            logging.info(
+                f"Finished resizing {n_datasets} dataset(s) in {time.monotonic() - t_resize:.1f}s"
+            )
+
+    merged = {str(f.path) for chunks in output.values() for f in chunks["files"]}
+    to_remove = [p for p in sources if str(p) not in merged]
+    if to_remove:
+        t_clean = time.monotonic()
+        workers = min(32, len(to_remove))
+        logging.info(
+            f"Cleaning {len(to_remove)} source chunk(s) (max_workers={workers})..."
+        )
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            list(pool.map(lambda p: p.rm(), to_remove))
+        logging.info(
+            f"Cleaned {len(to_remove)} source chunk(s) in {time.monotonic() - t_clean:.1f}s"
+        )
 
     for dataset, chunks in output.items():
         chunks['files'] = [str(f.path) for f in chunks['files']]
@@ -295,8 +360,12 @@ def _to_native(obj):
 def process_metadata_output(output, fileset, config_runner, args, client):
     """Process and save metadata for skimming jobs."""
     from src.skimmer.picoaod import fetch_metadata
+    t0 = time.monotonic()
+    n_files = sum(len(v.get("files", [])) for v in fileset.values())
+    logging.info(f"Fetching metadata for {n_files} file(s) across {len(fileset)} dataset(s)...")
     metadata = compute_with_client(client, fetch_metadata, fileset)
     metadata = processor.accumulate(metadata)
+    logging.info(f"Fetched metadata in {time.monotonic() - t0:.1f}s")
 
     for ikey in metadata:
         if ikey in output:
@@ -312,7 +381,8 @@ def process_metadata_output(output, fileset, config_runner, args, client):
     output_file = ('picoaod_datasets.yml' if args.output_file.endswith('coffea')
                    else args.output_file)
     dfile = f'{args.output_path}/{output_file}'
-    yaml.dump(_to_native(metadata), open(dfile, 'w'), default_flow_style=False)
+    with open(dfile, 'w') as f:
+        yaml.dump(_to_native(metadata), f, default_flow_style=False)
     logging.info(f'Saving metadata file {dfile}')
 
 def process_analysis_output(output, args):
@@ -371,7 +441,7 @@ def process_friend_trees(output, config_runner, configs, args, client, fileset=N
                 'transform': NanoAOD(regular=False, jagged=True),
             }
 
-        if args.run_dask:
+        if client is not None:
             merged_friends = client.compute(
                 {k: friends[k].merge(**_get_merge_kw(k), clean=False, dask=True)
                  for k in friends},
@@ -464,7 +534,7 @@ def run_job(fileset, configs, config_runner, executor, executor_args, args, clie
     if args.skimming:
         output = process_skimming_output(output, fileset, configs, config_runner, args, client)
         elapsed = time.time() - tstart
-        nEvent = metrics['entries']
+        nEvent = metrics.get('entries', 0)
         logging.info(f'{nEvent/elapsed:,.0f} events/s total ({nEvent}/{elapsed})')
         process_metadata_output(output, fileset, config_runner, args, client)
     else:
