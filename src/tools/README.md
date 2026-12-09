@@ -203,7 +203,7 @@ Reproducible production runs ("roasts") of the Snakemake workflows, keyed on git
 ```bash
 bin/roast init --cmslpc-user jda102 --falcon-user jalison --cern-user johnda   # once, writes ~/.config/roast/config.json
 bin/roast proxy [--host cmslpc|falcon] [--check]   # voms-proxy-init on that host (interactive, weekly); default host cmslpc
-bin/roast new --config coffea4bees/workflows/config/nominal_run2.yml --phases B,C,C4,D,F
+bin/roast new --config coffea4bees/workflows/config/HH4b_Run2.yml --phases B,C,C4,D,F
 bin/roast checkout <id> [--host falcon]  # clone + checkout pinned shas on every host of the roast (or one)
 bin/roast submit <id> --step B -n        # dry run (snakemake -n): plan only — ALWAYS do this first
 bin/roast submit <id> --step B -t        # test slice (--config test=true), runs locally on the node
@@ -228,7 +228,7 @@ Step keys (`PHASES` in `roast.py`): `A` `B` `E` `F` `C4` on cmslpc, `C` `D` on f
 previous one at `exit=0`. Steps not listed at `new` can be added later by appending to `steps` in
 `roasts/<id>/roast.json` (then `checkout --host <host>` if it is a new host).
 
-### The nominal_run2 sequence (Run 2, config `coffea4bees/workflows/config/nominal_run2.yml`)
+### The nominal_run2 sequence (Run 2, config `coffea4bees/workflows/config/HH4b_Run2.yml`)
 
 Each step below is `-n` first, then for real; `status` until `exit=0`. Between phases there are **handoffs**:
 files the next phase reads must be committed to coffea4bees and shipped into the checkouts (see next section),
@@ -278,7 +278,7 @@ Quote the refspec if the sha is in a variable (`"${SHA}:refs/…"` — zsh eats 
 ### Gotchas
 
 * **The roast runs its captured `roasts/<id>/config.yml`, not the repo file.** After editing
-  `coffea4bees/workflows/config/nominal_run2.yml`, copy it over the captured one (and commit `roasts/`); `submit`
+  `coffea4bees/workflows/config/HH4b_Run2.yml`, copy it over the captured one (and commit `roasts/`); `submit`
   re-ships the roast dir (`scp -p`, mtimes preserved) and logs `config-edited`.
 * **Changing the config mid-roast reruns processor jobs.** `config.yml` is an input of the `create_*_config`
   rules; a newer config regenerates them and every processor job downstream re-runs. If the generated processor
@@ -302,7 +302,7 @@ Quote the refspec if the sha is in a variable (`"${SHA}:refs/…"` — zsh eats 
 
 ### Config knobs
 
-Workflow configs carry no personal paths: `{eos_prod}` and `{web_prod}` stand for the user's FNAL EOS and CERNBox production areas, and `roast submit` passes both (derived from `eos.path` and `cernbox.eos_path` in the roast config) next to `{roast_id}`. `helpers/common.smk` resolves them, falling back to `~/.config/coffea4bees/profile.yml` and then to account-derived defaults for runs outside roast. The resolved values are recorded per roast under `user_paths`. Workflow configs may use the placeholder `{roast_id}` in paths (e.g. `make_classifier_input: root://cmseos.fnal.gov//store/user/<you>/HH4b_prod/{roast_id}/classifier_inputs/` in `nominal_run2.yml`); `roast submit` passes `--config roast_id=<id>` and `helpers/common.smk` resolves the placeholder (defaulting to the config `label` outside roast), so each production run writes to its own EOS directory. Heavy products go to FNAL EOS with `archive` (rules in an `archive` block, defaults `*.coffea *.root *.yml *.yaml *.json *.pkl`, no size cap; destination `eos.url` + `eos.path/<id>/`, e.g. `root://cmseos.fnal.gov//store/user/<you>/HH4b_prod/<id>/output/...`). What `publish` ships is controlled by a `publish` block (`include` filename globs, `exclude` path globs, `max_mb`) in `~/.config/roast/config.json`, overridable per roast under `publish_rules` in `roast.json`. Defaults: pdf/png/svg/html/yml/json/txt/log/md/csv/tex under 50 MB, excluding `*_test/`, Dask reports and `performance/` profiles; `logs/` and `roasts/<id>/` always go. `publish -n` lists the selection without copying; reruns skip files already on CERNBox with the same size.
+Workflow configs carry no personal paths: `{eos_prod}` and `{web_prod}` stand for the user's FNAL EOS and CERNBox production areas, and `roast submit` passes both (derived from `eos.path` and `cernbox.eos_path` in the roast config) next to `{roast_id}`. `helpers/common.smk` resolves them, falling back to `~/.config/coffea4bees/profile.yml` and then to account-derived defaults for runs outside roast. The resolved values are recorded per roast under `user_paths`. Workflow configs may use the placeholder `{roast_id}` in paths (e.g. `make_classifier_input: root://cmseos.fnal.gov//store/user/<you>/HH4b_prod/{roast_id}/classifier_inputs/` in `HH4b_Run2.yml`); `roast submit` passes `--config roast_id=<id>` and `helpers/common.smk` resolves the placeholder (defaulting to the config `label` outside roast), so each production run writes to its own EOS directory. Heavy products go to FNAL EOS with `archive` (rules in an `archive` block, defaults `*.coffea *.root *.yml *.yaml *.json *.pkl`, no size cap; destination `eos.url` + `eos.path/<id>/`, e.g. `root://cmseos.fnal.gov//store/user/<you>/HH4b_prod/<id>/output/...`). What `publish` ships is controlled by a `publish` block (`include` filename globs, `exclude` path globs, `max_mb`) in `~/.config/roast/config.json`, overridable per roast under `publish_rules` in `roast.json`. Defaults: pdf/png/svg/html/yml/json/txt/log/md/csv/tex under 50 MB, excluding `*_test/`, Dask reports and `performance/` profiles; `logs/` and `roasts/<id>/` always go. `publish -n` lists the selection without copying; reruns skip files already on CERNBox with the same size.
 
 Tested by `src/tests/roast.py` (29 unit tests, stdlib only, no ssh or cluster) in the `code_roast_barista` CI job, which extends nothing and so reports in seconds: it asserts that every generated remote script parses under `bash -n`, that the snakemake command line keeps the flags a run depends on (`--configfile`, `--config roast_id`, `--printshellcmds`, and `--unlock`/`--rerun-incomplete` only on resume), that the launcher body stays wrapped in `main()`, that the publish/archive selection rules merge in the right order, and it executes the status script against a fake checkout to check a dead driver reads as `error` or `stalled` rather than `running`. The phase table is also checked against the Snakefiles on disk, which needs the coffea4bees clone, so that one class runs in your working tree and is skipped in the fast CI job.
 

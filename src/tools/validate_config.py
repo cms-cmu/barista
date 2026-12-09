@@ -44,7 +44,7 @@ DEFAULT_CI_CONFIGS = [
     "coffea4bees/workflows/config/lowpt_run3.yml",
     "coffea4bees/workflows/config/lowpt_run2.yml",
     "coffea4bees/workflows/config/ttHbb_stat_only_Run2.yml",
-    "coffea4bees/workflows/config/nominal_run2.yml",
+    "coffea4bees/workflows/config/HH4b_Run2.yml",
 ]
 
 
