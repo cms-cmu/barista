@@ -85,7 +85,7 @@ Roast standardizes three core workflow families defined in `coffea4bees/workflow
 1. **Stat-Only (Nominal) Pipeline:**
    Runs baseline event selection, FvT background estimation, SvB classifier evaluation, data/MC comparison plots, and stat-only Combine datacards.
    ```bash
-   bin/roast new --config coffea4bees/workflows/config/nominal_run2.yml --phases B,C,C4,D,F --label nominal_run2
+   bin/roast new --config coffea4bees/workflows/config/HH4b_Run2.yml --phases B,C,C4,D,F --label nominal_run2
    # or starting from raw nanoAOD skimming: --phases A,B,C,C4,D,F
    ```
 
