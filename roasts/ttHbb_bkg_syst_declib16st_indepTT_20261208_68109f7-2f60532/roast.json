@@ -10,14 +10,14 @@
     "web": "https://gitlab.cern.ch/cms-cmu/barista"
   },
   "coffea4bees": {
-    "sha": "2f60532a229782266d7e50a73da72d53d40b6433",
+    "sha": "e1fb39e9aa58561d4bb7660fe28b249f66c22450",
     "origin": "ssh://git@gitlab.cern.ch:7999/cms-cmu/coffea4bees.git",
     "web": "https://gitlab.cern.ch/cms-cmu/coffea4bees"
   },
   "config": {
     "source": "coffea4bees/workflows/config/ttHbb_bkg_syst_declib16st_indepTT.yml",
     "captured": "config.yml",
-    "sha256": "c0ff083b9821851ed305e243ff507ec99e1b2b9de630e9d670fbdcb6a1a27756",
+    "sha256": "1fd7d8476349ac089af0764dcbba88a7e5b5d79d0df77e2ff2a7bc486963d4cf",
     "base": [
       {
         "source": "coffea4bees/workflows/config/base/common.yml",
@@ -239,6 +239,19 @@
           "window": "ttHbb_bkg_syst_declib16st_indepTT_68109f7-2f60532_BKG_F",
           "ssh": "algomez@cmslpc314.fnal.gov",
           "config_sha256": "c0ff083b9821"
+        },
+        {
+          "ts": "2026-12-09 13:53:42",
+          "cores": 4,
+          "extra": "",
+          "user_extra": "",
+          "targets": "",
+          "dry_run": false,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_bkg_syst_declib16st_indepTT_68109f7-2f60532_BKG_F",
+          "ssh": "algomez@cmslpc314.fnal.gov",
+          "config_sha256": "1fd7d8476349"
         }
       ]
     }
@@ -253,7 +266,7 @@
   "publish": {
     "eos": "/eos/user/a/algomez/www/ttHbb/prod/ttHbb_bkg_syst_declib16st_indepTT_20261208_68109f7-2f60532",
     "url": "https://plotsalgomez.webtest.cern.ch/ttHbb/prod/ttHbb_bkg_syst_declib16st_indepTT_20261208_68109f7-2f60532/",
-    "ts": "2026-12-09 13:36:01",
+    "ts": "2026-12-09 15:47:02",
     "ok": true,
     "pages": [
       "logs/BKG_AB_rulegraph.svg",
@@ -353,13 +366,31 @@
       "event": "publish",
       "host": "cmslpc",
       "ok": true
+    },
+    {
+      "ts": "2026-12-09 13:53:42",
+      "event": "submit",
+      "step": "BKG_F",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-09 15:35:57",
+      "event": "archive",
+      "host": "cmslpc",
+      "ok": true
+    },
+    {
+      "ts": "2026-12-09 15:47:02",
+      "event": "publish",
+      "host": "cmslpc",
+      "ok": true
     }
   ],
   "notes": "",
   "category": "ttHbb_bkg_syst",
   "archive": {
     "eos": "root://cmseos.fnal.gov//store/user/algomez/HH4b_prod/ttHbb_bkg_syst_declib16st_indepTT_20261208_68109f7-2f60532",
-    "ts": "2026-12-09 13:04:56",
+    "ts": "2026-12-09 15:35:57",
     "ok": true
   }
 }

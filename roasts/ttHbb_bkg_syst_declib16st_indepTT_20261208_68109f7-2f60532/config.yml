@@ -400,3 +400,4 @@ eval_mem: 32768
 label: ttHbb_bkg_syst_declib16st_indepTT
 mix_name: ttHbb_bkg_syst_declib16st_indepTT
 svb_sr_closure: false
+independent_ttbar_psdata: true
