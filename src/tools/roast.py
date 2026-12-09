@@ -15,7 +15,7 @@ Typical session (from the barista root on your laptop):
     roast init                                   # once: ~/.config/roast/config.json
     roast proxy                                  # voms-proxy-init on cmslpc (weekly), copied to the other hosts;
                                                  # --check to see time left, --push to only copy
-    roast new --config coffea4bees/workflows/config/nominal_run2.yml --phases B,C,D,F
+    roast new --config coffea4bees/workflows/config/HH4b_Run2.yml --phases B,C,D,F
     roast checkout <id>                          # isolated trees on cmslpc + falcon
     roast submit   <id> --step B --dry-run       # plan only
     roast submit   <id> --step B --test          # small local slice
