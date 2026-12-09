@@ -1,0 +1,119 @@
+# ==============================================================================
+# 16x DECLUSTERED SAMPLE — Run 3 (2022 + 2023), library declustering, 16 seeds, no cap, STITCHED ttbar
+# Built off ttHbb_stat_only_run3_4m3t_wp_20261204_95ab3b9-4d27859 (4m3t tight WP)
+# ==============================================================================
+#   * D.1 + D.3 ttbar subtraction: FvT_ttHbb_stitched from ttHbb_stat_only_run3_4m3t_wp_20261204_95ab3b9-4d27859
+#   * D.1 rebuilds the splitting library from scratch (splitting_library: null)
+#   * M.5 regenerates ttbar_PSData_stitched from TTTo*_stitched (ttbar_psdata: null)
+#   * D.4 / D.5 reference: PhaseB_1_computeJCM/histAll_NoJCM.coffea (filtered to 22+23) + analysis_config_noJCM.yml
+#   * D.5 SvB bootstrap: SvB_ttHbb_stitched model from ttHbb_stat_only_run3_4m3t_wp_20261204_95ab3b9-4d27859
+#
+#   bin/roast new --config coffea4bees/workflows/config/declustered_run3_22_23_library_16x_stitched_ttHbb.yml \
+#       --label declib16st_ttHbb_run3_22_23 --step cmslpc:coffea4bees/workflows/Snakefile_DeClustered.smk
+#
+label: "declustered_run3_22_23_library_16x_stitched_ttHbb"
+category: "declustered"
+output_path: "output/{roast_id}/"
+publish_base: "{eos_prod}/{roast_id}"
+
+inputs:
+  upstream_roasts:
+    ttHbb: ttHbb_stat_only_run3_4m3t_wp_20261204_95ab3b9-4d27859
+  FvT: "{roast:ttHbb}/friend/FvT_ttHbb_stitched/result.json@@analysis.0.merged"
+  jcm_hists: "root://cmseos.fnal.gov//store/user/algomez/HH4b_prod/ttHbb_stat_only_run3_4m3t_wp_20261204_95ab3b9-4d27859/output/ttHbb_Run3/PhaseB_1_computeJCM/histAll_NoJCM.coffea"
+  ttbar_psdata: null           # M.5 regenerates ttbar_PSData_stitched from TTTo*_stitched
+  SvB_model: "{roast:ttHbb}/classifier/SvB_ttHbb_stitched/result.json"
+  splitting_library: null      # D.1 rebuilds the splitting library with the new FvT
+
+year_eras:
+  2022_preEE: ["B", "C", "D"]
+  2022_EE: ["E", "F", "G"]
+  2023_preBPix: ["C01", "C02", "C11", "C12", "C3", "C4"]
+  2023_BPix: ["D1", "D2"]
+
+fourTag_use_tight: true
+
+analysis_config:
+  processor: "coffea4bees/analysis/processors/processor_HH4b.py"
+  dataset_location: "coffea4bees/metadata/datasets/"
+  friend_file: "coffea4bees/metadata/friends/friends_HH4b.yml"
+  weights_file: "coffea4bees/metadata/weights/weights_HH4b.yml"
+  runner:
+    workers: 4
+    worker_memory: "8GB"
+    dashboard_address: 0
+  config:
+    blind: false
+    apply_trigWeight: true
+    apply_btagSF: true
+    apply_boosted_veto: false
+    top_reconstruction: "fast"
+    run_SvB: false
+    SvB_MA: null
+    SvB: null
+    fourTag_use_tight: true
+
+cluster:
+  config_template: "coffea4bees/analysis/metadata/cluster_4b_Run3.yml"
+  chunksize: 20000
+  worker_memory: "8GB"
+
+pdfs: {}
+
+declustering:
+  skimmer_template: "coffea4bees/skimmer/metadata/declustering_Run3.yml"
+  chunksize: 25000
+  worker_memory: "6GB"
+  n_seeds: 16
+  subtract_ttbar: true
+  dataset_name: "synthetic_data_lib16st_22_23_4b"
+  multijet_dataset_name: "synthetic_data_lib16st_22_23_multijet"
+  ttbar_psdata_name: "ttbar_PSData"
+  method: "library"
+  library:
+    carry_fields:
+      - btagScore
+      - jetId
+      - btagPNetCvB
+      - btagPNetCvL
+      - btagPNetQvG
+      - btagPNetTauVJet
+      - PNetRegPtRawRes
+      - nSVs
+      - chHEF
+      - neHEF
+      - chEmEF
+      - neEmEF
+      - muEF
+      - nConstituents
+      - area
+    min_entries: 10
+    scale_pt: true
+    boost_z: true
+    selection: "random"
+    k_neighbors: 20
+    max_distance: "None"
+    cache_size: 1
+  all_dataset_name: "mixeddata_all_declib16st_22_23"
+
+validation:
+  ttbar: ["TTToHadronic_stitched", "TTToSemiLeptonic_stitched", "TTTo2L2Nu_stitched"]
+  plot_template: "coffea4bees/plots/metadata/plotsDeClustered_validation.yml"
+  known_counts: null
+
+signal_check:
+  enabled: false
+  datasets: ["GluGlutoHHto4B_kl-1p00_kt-1p00_c2-0p00"]
+  seed: 0
+  subsample: 10
+  declustered_data_subsample: 10
+
+max_workers: 200
+
+ttbar_psdata:
+  dataset_name: "ttbar_PSData_stitched"
+  seed: 5
+  require_trigWeight: true
+  worker_memory: "8GB"
+  chunksize: 100000
+  picosize: 100000
