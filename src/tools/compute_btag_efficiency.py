@@ -17,12 +17,18 @@ processes are the keys of the input: a sample split in categories (e.g. the ttB,
 events of a ttbar sample) comes as one process per category and gets one map per category.
 
     python -m src.tools.compute_btag_efficiency -i jets__*.coffea -o output_dir
+
+The plots use the CMS style of mplhep. To make them again from existing map files, without
+reading the jets and without touching the maps:
+
+    python -m src.tools.compute_btag_efficiency --plot-maps output_dir/btagEff_*.json -o output_dir
 """
 
 import argparse
 import json
 import logging
 import os
+import re
 
 import awkward as ak
 import correctionlib
@@ -177,9 +183,46 @@ def write_maps(corrections: list, path: str, year: str):
     logging.info(f"Wrote {path} ({len(names)} samples: {names})")
 
 
+def plot_map(efficiency_map, working_points: list, btag_algo: str, label: str, outdir: str):
+    """Efficiency plots of one sample (BTV plotting function) in the CMS style of mplhep."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import mplhep as hep
+
+    from src.physics.objects.btv_tools.plotting import plot_btagging_efficiency
+
+    # The style is applied for these plots only. The BTV function sets its own figure size and
+    # the font sizes of labels, title and legend (11-13 pt for an 8x6 figure): the tick labels
+    # of the CMS style, meant for a 10x10 figure, are scaled to match them.
+    with plt.style.context([hep.style.CMS, {"xtick.labelsize": 13, "ytick.labelsize": 13}]):
+        plot_btagging_efficiency(efficiency_map, working_points, btag_algo, label, outdir)
+
+
+def plot_existing_maps(map_files: list, output: str, corrections_metadata: dict):
+    """Efficiency plots of all the samples of existing map files (btagEff_<year>.json)."""
+    for path in map_files:
+        match = re.fullmatch(r"btagEff_(.+)\.json", os.path.basename(path))
+        if not match:
+            raise ValueError(f"Cannot get the year from the file name {path} (expected btagEff_<year>.json)")
+        year = match.group(1)
+        btag_algo = corrections_metadata[year]["btag_algo"]
+        working_points = list(fixedwp_wp_values(corrections_metadata[year]["btagSF"], btag_algo))
+        cset = correctionlib.CorrectionSet.from_file(path)
+        for process in sorted(cset.keys()):
+            efficiency_map = cset[process]
+            validate_efficiency_map(efficiency_map)
+            if btag_algo not in efficiency_map.description:
+                raise ValueError(f"{path}: the map '{process}' was not derived for {btag_algo} ({efficiency_map.description})")
+            plot_map(efficiency_map, working_points, btag_algo, f"{process} {year}", os.path.join(output, "plots", year, process))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("-i", "--input", required=True, nargs="+", help="Input coffea file(s) with the jet columns")
+    parser.add_argument("-i", "--input", nargs="+", help="Input coffea file(s) with the jet columns")
+    parser.add_argument("--plot-maps", nargs="+", default=None, metavar="MAP",
+                        help="Only make the efficiency plots of these existing map files (btagEff_<year>.json)")
     parser.add_argument("-o", "--output", required=True, help="Output folder")
     parser.add_argument("--corrections", default="src/physics/corrections.yml",
                         help="Corrections metadata: b-tag algorithm (btag_algo) and BTV file (btagSF) of each year")
@@ -192,6 +235,14 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     with open(args.corrections) as f:
         corrections_metadata = yaml.safe_load(f)
+
+    if args.plot_maps:
+        if args.input:
+            parser.error("--plot-maps only makes plots from existing maps: it cannot be combined with -i")
+        plot_existing_maps(args.plot_maps, args.output, corrections_metadata)
+        return
+    if not args.input:
+        parser.error("-i/--input is required (or --plot-maps to plot existing maps)")
 
     summary = {}
     done = {}
@@ -219,14 +270,7 @@ def main():
             corrections.setdefault(year, []).append(named_correction(text, process, btag_algo))
             summary.setdefault(year, {})[process] = report | {"btag_algo": btag_algo, "working_points": wp_values}
             if not args.no_plots:
-                import matplotlib
-
-                matplotlib.use("Agg")
-                from src.physics.objects.btv_tools.plotting import plot_btagging_efficiency
-
-                plot_btagging_efficiency(
-                    efficiency_map, list(wp_values), btag_algo, label, os.path.join(args.output, "plots", year, process)
-                )
+                plot_map(efficiency_map, list(wp_values), btag_algo, label, os.path.join(args.output, "plots", year, process))
         del samples
 
     for year in sorted(corrections):
