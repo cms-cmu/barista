@@ -7,8 +7,9 @@ https://btv-wiki.docs.cern.ch/PerformanceCalibration/fixedWPSFRecommendations/#s
 
 The efficiencies must be measured in the analysis phase space before any b-tag requirement. They
 are derived by ``processor_btag_efficiency.py`` + ``src/tools/compute_btag_efficiency.py`` and
-stored as one correctionlib file per sample and year, holding the correction
-``<tagger>_efficiency(wp, flav, abseta, pt)``.
+stored as one correctionlib file per year, holding one correction per sample,
+``<sample>(wp, flav, abseta, pt)``. Samples whose events need different maps (e.g. the ttB, ttC
+and ttLF components of ttbar) are stored as separate samples.
 
 The computations themselves are the ones of the BTV library, vendored in ``src/physics/objects/btv_tools``:
 ``compute_btagging_efficiency``, ``validate_efficiency_map`` and
@@ -199,7 +200,10 @@ def apply_btag_sf_fixedwp(
     correction_file : str
         BTV correctionlib file with ``<tagger>_comb``, ``<tagger>_light``, ``<tagger>_wp_values``.
     efficiency_map :
-        ``<tagger>_efficiency`` correction of the sample (see :class:`BtagEfficiency`).
+        Efficiency correction of the sample (see :class:`BtagEfficiency`), or a list of
+        ``(correction, boolean event mask)`` when different events of the sample use different
+        maps (e.g. the ttB, ttC and ttLF events of ttbar). The masks must be disjoint and
+        cover all the events.
     working_points : list
         One or several WPs, e.g. ``["M"]`` or ``["M", "T"]``.
     analysis_wps : dict, optional
@@ -215,8 +219,16 @@ def apply_btag_sf_fixedwp(
     ``btagSF_central`` and, per variation, ``btagSF_up_<name>`` and ``btagSF_down_<name>``.
     """
     working_points = check_working_points(correction_file, btag_algo, working_points, analysis_wps)
-    validate_efficiency_map(efficiency_map)
     sf_set = _sf_set(correction_file)
+    n_events = len(jets)
+    if isinstance(efficiency_map, (list, tuple)):
+        subsets = [(corr, np.asarray(ak.to_numpy(mask), dtype=bool)) for corr, mask in efficiency_map]
+        if any(len(mask) != n_events for _, mask in subsets) or not np.all(sum(m.astype(int) for _, m in subsets) == 1):
+            raise ValueError("The event masks of the b-tagging efficiency maps are not a partition of the events")
+    else:
+        subsets = [(efficiency_map, None)]
+    for corr, _ in subsets:
+        validate_efficiency_map(corr)
 
     # Only what the BTV function reads, as plain arrays
     jets = ak.zip(
@@ -229,18 +241,30 @@ def apply_btag_sf_fixedwp(
     )
     jets = ak.to_packed(jets)
 
-    def weight(variation_heavy, variation_light):
+    def weight_subset(subset_jets, corr, variation_heavy, variation_light):
         return compute_btag_event_weight_multi_wp(
-            jets,
+            subset_jets,
             btag_algo,
             sf_set,
-            efficiency_map,
+            corr,
             working_points,
             variation_heavy,
             variation_light,
             # the BTV function asserts on negative products: keep it for the central value only
             ignore_warnings=not (variation_heavy == CENTRAL and variation_light == CENTRAL),
         )
+
+    # jets of each subset of events, selected once
+    subset_jets = [jets if mask is None else jets[mask] for _, mask in subsets]
+
+    def weight(variation_heavy, variation_light):
+        if subsets[0][1] is None:
+            return weight_subset(jets, subsets[0][0], variation_heavy, variation_light)
+        out = np.ones(n_events)
+        for (corr, mask), sel_jets in zip(subsets, subset_jets):
+            if len(sel_jets):
+                out[mask] = ak.to_numpy(weight_subset(sel_jets, corr, variation_heavy, variation_light))
+        return ak.Array(out)
 
     weights = {"btagSF_central": weight(CENTRAL, CENTRAL)}
     names = []
@@ -267,27 +291,34 @@ def load_btag_efficiency(path: str) -> str:
     return text
 
 
-def build_btag_efficiency(text: str, btag_algo: str):
-    """Build and validate the ``<tagger>_efficiency`` evaluator from the JSON text of a file."""
-    name = efficiency_name(btag_algo)
+def btag_efficiency_samples(text: str) -> dict:
+    """``{sample: description}`` of the efficiency maps in a file."""
+    return {str(corr["name"]): str(corr.get("description", "")) for corr in json.loads(text)["corrections"]}
+
+
+def build_btag_efficiency(text: str, sample: str):
+    """Build and validate the evaluator of one sample from the JSON text of an efficiency file."""
     cset = correctionlib.CorrectionSet.from_string(text)
-    if name not in list(cset.keys()):
-        raise KeyError(f"No '{name}' in the b-tagging efficiency file (available: {list(cset.keys())})")
-    efficiency_map = cset[name]
+    if sample not in list(cset.keys()):
+        raise KeyError(f"No b-tagging efficiency map '{sample}' in the file (available: {list(cset.keys())})")
+    efficiency_map = cset[sample]
     validate_efficiency_map(efficiency_map)
     return efficiency_map
 
 
 class BtagEfficiency:
-    """Per-sample, per-year access to the efficiency files, to be stored on a processor.
+    """Per-year access to the efficiency files, to be stored on a processor.
 
     Parameters
     ----------
     files : str | dict
-        One path with the placeholders ``{sample}`` and ``{year}``, or a dict ``{year: path}``
-        whose paths contain ``{sample}``.
+        Either one path, which may contain a ``{year}`` placeholder, or a dict ``{year: path}``.
     sample_map : dict, optional
-        ``{sample: sample whose map is used}``. Samples not listed use their own name.
+        ``{sample: key in the file}``, for samples that use the map of another sample. The value
+        can also be a dict ``{event category: key in the file}`` for samples whose events use
+        different maps (e.g. a stitched ttbar sample: ttB from one sample, ttC and ttLF from
+        another); the caller defines the categories and turns them into event masks for
+        :func:`apply_btag_sf_fixedwp`. Samples not listed use their own name.
 
     Files are read on first use (on the worker) and the evaluators are not pickled.
     """
@@ -302,28 +333,39 @@ class BtagEfficiency:
     def __getstate__(self):
         return self.__dict__ | {"_cache": {}}
 
-    def path(self, year: str, sample: str) -> str:
+    def path(self, year: str) -> str:
         if isinstance(self.files, dict):
             if year not in self.files:
                 raise KeyError(f"No b-tagging efficiency file for year '{year}' (available: {list(self.files)})")
-            template = self.files[year]
-        else:
-            template = self.files
-        return template.format(year=year, sample=self.sample_map.get(sample, sample))
+            return self.files[year]
+        return self.files.format(year=year)
 
-    def get(self, year: str, sample: str, btag_algo: str):
-        """``<tagger>_efficiency`` evaluator of `sample` in `year`."""
-        key = (year, sample, btag_algo)
-        if key not in self._cache:
-            path = self.path(year, sample)
-            try:
-                text = load_btag_efficiency(path)
-            except FileNotFoundError as e:
-                # Do not fall back to another sample: the efficiencies are sample dependent
-                raise FileNotFoundError(
-                    f"No b-tagging efficiency map for sample '{sample}' in {year}: {path} not found. "
-                    "Derive it (Snakefile_btag_efficiency.smk) or use btag_efficiency_sample_map "
-                    "to point it to another sample."
-                ) from e
-            self._cache[key] = build_btag_efficiency(text, btag_algo)
-        return self._cache[key]
+    def get(self, year: str, sample: str, btag_algo: str | None = None):
+        """Efficiency evaluator of `sample` in `year`, or ``{event category: evaluator}``.
+
+        btag_algo: if given, the maps must have been derived for this discriminator.
+        """
+        if year not in self._cache:
+            text = load_btag_efficiency(self.path(year))
+            self._cache[year] = (text, btag_efficiency_samples(text), {})
+        text, samples, evaluators = self._cache[year]
+        key = self.sample_map.get(sample, sample)
+        keys = list(key.values()) if isinstance(key, dict) else [key]
+        missing = [k for k in keys if k not in samples]
+        if missing:
+            # Do not fall back to another sample: the efficiencies are sample dependent
+            raise KeyError(
+                f"No b-tagging efficiency map for sample '{sample}' (key(s) {missing}) in {self.path(year)}. "
+                f"Available: {list(samples)}. Use btag_efficiency_sample_map to point it to another sample."
+            )
+        for k in keys:
+            if btag_algo is not None and btag_algo not in samples[k]:
+                raise ValueError(
+                    f"The b-tagging efficiency map '{k}' in {self.path(year)} was not derived for {btag_algo} "
+                    f"(description: '{samples[k]}')"
+                )
+            if k not in evaluators:
+                evaluators[k] = build_btag_efficiency(text, k)
+        if isinstance(key, dict):
+            return {category: evaluators[k] for category, k in key.items()}
+        return evaluators[key]
