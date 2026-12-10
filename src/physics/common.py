@@ -63,7 +63,7 @@ def apply_btag_sf( jets,
 
     `dataset` and `btagSF_norm_file` are unused and kept only for backward compatibility. The
     normalization of the b-tag SF is handled by the (Njet, HT) calibration in
-    src/physics/btag_calibration.py.
+    src/physics/objects/btag_calibration.py.
     '''
 
     btagSF = correctionlib.CorrectionSet.from_file(correction_file)[correction_type]

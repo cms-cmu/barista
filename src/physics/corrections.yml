@@ -612,7 +612,7 @@
     - Regrouped_RelativeBal
     - Regrouped_RelativeSample_2024
   btag_algo: btagUParTAK4B
-  btagSF: '/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/2026-01-30/btagging.json.gz'
+  btagSF: '/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/2026-10-20/btagging.json.gz'  # first payloads with the fixed-WP SFs (UParTAK4_comb/_light): 2026-03-10 onwards
   btagWP: #https://btv-wiki.docs.cern.ch/ScaleFactors/Run3Summer24/#ak4-b-tagging
     #L: 0.0246
     L: 0.0602 # PLACEHOLDER, TO BE UPDATED BASED ON THE NUMBER OF EVENTS IN THE 3B REGION
