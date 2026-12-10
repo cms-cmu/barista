@@ -266,6 +266,7 @@ def audit_schema_and_typos(cfg: dict, issues: list[Issue]) -> None:
         "phase_f_output_path", "phase_f_label", "fvt_train_workflow",
         "fvt_eval_workflow", "phase_e_fvt", "known_counts_systematics",
         "signal_datasets", "syst_groups", "processor",
+        "trigweights_file", "fourTag_use_tight",
     }
     for k in cfg.keys():
         if k not in expected_top_keys:
@@ -426,22 +427,47 @@ def audit_year_eras_consistency(cfg: dict, issues: list[Issue]) -> None:
                         suggestion="Align eras between top-level year_eras and classifier_setting"
                     ))
 
+        # Check HCR.InputBranch feature_ancillary year_<Y> entries against configured years
+        cfg_years = set(str(y) for y in (cfg.get("years") or top_eras.keys()))
+        if cfg_years and isinstance(cls_settings, list):
+            for entry in cls_settings:
+                if not isinstance(entry, dict) or entry.get("module") != "HCR.InputBranch":
+                    continue
+                for opt in entry.get("option") or []:
+                    if isinstance(opt, dict) and isinstance(opt.get("feature_ancillary"), list):
+                        anc_years = {
+                            str(f)[5:] for f in opt["feature_ancillary"]
+                            if isinstance(f, str) and f.startswith("year_")
+                        }
+                        extra_anc = anc_years - cfg_years
+                        if extra_anc:
+                            issues.append(Issue(
+                                severity="WARNING",
+                                category="CONSISTENCY",
+                                key="classifier_setting.HCR.InputBranch.feature_ancillary",
+                                message=f"feature_ancillary includes year feature(s) {sorted(f'year_{y}' for y in extra_anc)} not present in configured years {sorted(cfg_years)}",
+                                suggestion="Remove unused year_* ancillary features or align with years/year_eras",
+                            ))
 
-def audit_flags_and_duplicates(cfg: dict, issues: list[Issue]) -> None:
+
+def audit_flags_and_duplicates(cfg: dict, issues: list[Issue], repo_root: Path | None = None) -> None:
     """Audit duplicate flags across sections and check for conflicting values."""
     trig_flags: dict[str, bool] = {}
+    four_tag_flags: dict[str, bool] = {}
 
-    def scan_trig(path_prefix: str, d: Any):
+    def scan_flags(path_prefix: str, d: Any):
         if not isinstance(d, dict):
             return
         for k in ("require_trigWeight", "apply_trigWeight", "require_trigweight"):
             if k in d and isinstance(d[k], bool):
                 trig_flags[f"{path_prefix}.{k}"] = d[k]
+        if "fourTag_use_tight" in d and isinstance(d["fourTag_use_tight"], bool):
+            four_tag_flags[f"{path_prefix}.fourTag_use_tight"] = d["fourTag_use_tight"]
         for k, v in d.items():
             if isinstance(v, dict):
-                scan_trig(f"{path_prefix}.{k}", v)
+                scan_flags(f"{path_prefix}.{k}", v)
 
-    scan_trig("root", cfg)
+    scan_flags("root", cfg)
     if len(trig_flags) > 1:
         vals = set(trig_flags.values())
         if len(vals) > 1:
@@ -462,6 +488,36 @@ def audit_flags_and_duplicates(cfg: dict, issues: list[Issue]) -> None:
                 message=f"Parameter 'require_trigWeight' is redundantly defined in {len(trig_flags)} sections: {locs}",
                 suggestion="Consider centralizing in a common definition or YAML anchor"
             ))
+
+    if len(four_tag_flags) > 1 and len(set(four_tag_flags.values())) > 1:
+        locs = ", ".join(f"{k}={v}" for k, v in four_tag_flags.items())
+        issues.append(Issue(
+            severity="ERROR",
+            category="CONSISTENCY",
+            key="fourTag_use_tight",
+            message=f"Conflicting fourTag_use_tight values across sections: {locs}",
+            suggestion="Align fourTag_use_tight across top-level, analysis_config, classifier_inputs, fvt_closure, and phaseA_3/phaseB_1",
+        ))
+
+    if repo_root is not None and four_tag_flags and isinstance(cfg.get("subsample_processor_config"), str):
+        tmpl_rel = cfg["subsample_processor_config"]
+        tmpl_path = repo_root / tmpl_rel
+        if tmpl_path.is_file():
+            try:
+                tmpl_data = yaml.safe_load(tmpl_path.read_text(encoding="utf-8")) or {}
+                tmpl_ft = ((tmpl_data.get("config") or {}) if isinstance(tmpl_data, dict) else {}).get("fourTag_use_tight")
+                cfg_ft_vals = set(four_tag_flags.values())
+                if isinstance(tmpl_ft, bool) and len(cfg_ft_vals) == 1 and tmpl_ft not in cfg_ft_vals:
+                    expected = next(iter(cfg_ft_vals))
+                    issues.append(Issue(
+                        severity="ERROR",
+                        category="CONSISTENCY",
+                        key="subsample_processor_config.fourTag_use_tight",
+                        message=f"subsample_processor_config '{tmpl_rel}' has fourTag_use_tight={tmpl_ft} while workflow config has fourTag_use_tight={expected}",
+                        suggestion="Use a matching subsample_processor_config template or align fourTag_use_tight",
+                    ))
+            except Exception:
+                pass
 
     ac_cfg = (cfg.get("analysis_config") or {}).get("config") or {}
     blind_flag = ac_cfg.get("blind")
@@ -854,6 +910,100 @@ def audit_filesystem_references(cfg: dict, repo_root: Path, issues: list[Issue])
 # Validation Orchestration
 # ---------------------------------------------------------------------------
 
+_COMBINE_BIN_YEAR_TOKENS = (
+    "2022_preEE", "2022_EE", "2023_preBPix", "2023_BPix", "2024", "2025",
+    "UL16_preVFP", "UL16_postVFP", "UL16", "UL17", "UL18",
+    "2016", "2017", "2018",
+)
+
+_COMBINE_YEAR_CANONICAL = {
+    "UL16_preVFP": "UL16",
+    "UL16_postVFP": "UL16",
+    "2016": "UL16",
+    "2017": "UL17",
+    "2018": "UL18",
+}
+
+
+def _canonical_combine_year(y: str) -> str:
+    return _COMBINE_YEAR_CANONICAL.get(str(y), str(y))
+
+
+def _extract_year_from_bin(bin_name: str) -> str | None:
+    s = str(bin_name)
+    for tok in _COMBINE_BIN_YEAR_TOKENS:
+        if s == tok or s.endswith(f"_{tok}") or f"_{tok}_" in s:
+            return _canonical_combine_year(tok)
+    return None
+
+
+def audit_combine_metadata_years(cfg: dict, repo_root: Path, issues: list[Issue]) -> None:
+    """Audit that Combine metadata bin years match configured years/year_eras."""
+    raw_years = cfg.get("years") or (list((cfg.get("year_eras") or {}).keys()) if isinstance(cfg.get("year_eras"), dict) else [])
+    if not raw_years:
+        return
+    cfg_years = {_canonical_combine_year(str(y)) for y in raw_years}
+
+    meta_refs: list[tuple[str, str]] = []
+    mci = cfg.get("make_combine_inputs")
+    if isinstance(mci, dict) and isinstance(mci.get("metadata_template"), str) and mci["metadata_template"].strip():
+        tmpl = mci["metadata_template"].strip()
+        if "{channel}" not in tmpl:
+            meta_refs.append(("make_combine_inputs.metadata_template", tmpl))
+        elif isinstance(cfg.get("channels"), dict):
+            for ch in cfg["channels"].keys():
+                meta_refs.append((f"make_combine_inputs.metadata_template[{ch}]", tmpl.format(channel=ch.split("_")[0])))
+
+    channels = cfg.get("channels")
+    if isinstance(channels, dict):
+        for ch, ch_cfg in channels.items():
+            if isinstance(ch_cfg, dict) and isinstance(ch_cfg.get("metadata"), str) and ch_cfg["metadata"].strip():
+                meta_refs.append((f"channels.{ch}.metadata", ch_cfg["metadata"].strip()))
+
+    seen: set[tuple[str, str]] = set()
+    for key_label, rel_path in meta_refs:
+        if (key_label, rel_path) in seen:
+            continue
+        seen.add((key_label, rel_path))
+        p = Path(rel_path)
+        if not p.is_absolute():
+            cand = repo_root / rel_path
+            if not cand.is_file():
+                cand = repo_root / "coffea4bees" / rel_path
+            p = cand
+        if not p.is_file():
+            continue
+        try:
+            meta = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+        except Exception:
+            continue
+        bins = meta.get("bin") if isinstance(meta, dict) else None
+        if not isinstance(bins, list) or not bins:
+            continue
+        bin_years = {y for b in bins if (y := _extract_year_from_bin(b)) is not None}
+        if not bin_years:
+            continue
+
+        extra_in_meta = bin_years - cfg_years
+        missing_in_meta = cfg_years - bin_years
+        if extra_in_meta:
+            issues.append(Issue(
+                severity="ERROR",
+                category="CONSISTENCY",
+                key=key_label,
+                message=f"Combine metadata '{rel_path}' defines bin year(s) {sorted(extra_in_meta)} not present in configured years {sorted(cfg_years)}",
+                suggestion="Use a Combine metadata YAML whose `bin:` years match the workflow `years`/`year_eras`",
+            ))
+        if missing_in_meta:
+            issues.append(Issue(
+                severity="WARNING",
+                category="CONSISTENCY",
+                key=key_label,
+                message=f"Combine metadata '{rel_path}' is missing bin year(s) {sorted(missing_in_meta)} from configured years {sorted(cfg_years)}",
+                suggestion="Verify that all configured years are included in the Combine metadata `bin:` list",
+            ))
+
+
 def validate_config(config_path: Path | str, repo_root: Path | None = None) -> ValidationReport:
     """Validate a workflow configuration file and return a structured report."""
     p = Path(str(config_path).strip()).expanduser().resolve()
@@ -881,7 +1031,8 @@ def validate_config(config_path: Path | str, repo_root: Path | None = None) -> V
     audit_schema_and_typos(merged_cfg, issues)
     audit_datasets_consistency(merged_cfg, issues)
     audit_year_eras_consistency(merged_cfg, issues)
-    audit_flags_and_duplicates(merged_cfg, issues)
+    audit_flags_and_duplicates(merged_cfg, issues, repo_root=root)
+    audit_combine_metadata_years(merged_cfg, root, issues)
     audit_producer_consumer_paths(merged_cfg, issues)
     audit_upstream_roasts_consistency(merged_cfg, root, issues)
     audit_filesystem_references(merged_cfg, root, issues)

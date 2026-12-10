@@ -410,5 +410,90 @@ def test_missing_upstream_roast_config_graceful(tmp_path: Path):
     )
 
 
+def test_four_tag_use_tight_conflict_errors(tmp_path: Path):
+    tmpl = _write_yaml(
+        tmp_path / "coffea4bees" / "workflows" / "config" / "subsamples_nontight.yml",
+        {"config": {"fourTag_use_tight": False}},
+    )
+    wf_cfg = _write_yaml(
+        tmp_path / "workflows" / "config" / "ft_conflict.yml",
+        {
+            "analysis": "ttHbb",
+            "fourTag_use_tight": True,
+            "subsample_processor_config": "coffea4bees/workflows/config/subsamples_nontight.yml",
+            "analysis_config": {"config": {"fourTag_use_tight": False}},
+        },
+    )
+    report = validate_config(wf_cfg, repo_root=tmp_path)
+    assert not report.is_valid(strict=False)
+    assert any(e.key == "fourTag_use_tight" for e in report.errors)
+
+    # Template conflict when workflow sections agree
+    wf_cfg2 = _write_yaml(
+        tmp_path / "workflows" / "config" / "ft_tmpl_conflict.yml",
+        {
+            "analysis": "ttHbb",
+            "fourTag_use_tight": True,
+            "subsample_processor_config": str(tmpl.relative_to(tmp_path)),
+            "analysis_config": {"config": {"fourTag_use_tight": True}},
+        },
+    )
+    report2 = validate_config(wf_cfg2, repo_root=tmp_path)
+    assert not report2.is_valid(strict=False)
+    assert any(e.key == "subsample_processor_config.fourTag_use_tight" for e in report2.errors)
+
+
+def test_combine_metadata_years_mismatch_errors(tmp_path: Path):
+    _write_yaml(
+        tmp_path / "coffea4bees" / "stats_analysis" / "metadata" / "ttHbb_run3.yml",
+        {"bin": ["ttHbb_2022_preEE", "ttHbb_2022_EE", "ttHbb_2023_preBPix", "ttHbb_2023_BPix", "ttHbb_2024"]},
+    )
+    wf_cfg = _write_yaml(
+        tmp_path / "workflows" / "config" / "combine_years_mismatch.yml",
+        {
+            "analysis": "ttHbb",
+            "years": ["2022_preEE", "2022_EE", "2023_preBPix", "2023_BPix"],
+            "year_eras": {
+                "2022_preEE": ["B"],
+                "2022_EE": ["E"],
+                "2023_preBPix": ["C01"],
+                "2023_BPix": ["D1"],
+            },
+            "make_combine_inputs": {
+                "metadata_template": "coffea4bees/stats_analysis/metadata/ttHbb_run3.yml",
+            },
+        },
+    )
+    report = validate_config(wf_cfg, repo_root=tmp_path)
+    assert not report.is_valid(strict=False)
+    assert any(
+        e.key == "make_combine_inputs.metadata_template" and "2024" in e.message
+        for e in report.errors
+    )
+
+
+def test_feature_ancillary_extra_year_warns(tmp_path: Path):
+    wf_cfg = _write_yaml(
+        tmp_path / "workflows" / "config" / "anc_year_warn.yml",
+        {
+            "analysis": "ttHbb",
+            "years": ["2022_preEE", "2022_EE"],
+            "year_eras": {"2022_preEE": ["B"], "2022_EE": ["E"]},
+            "classifier_setting": [
+                {
+                    "module": "HCR.InputBranch",
+                    "option": [{"feature_ancillary": ["xW", "year_2022_preEE", "year_2024"]}],
+                }
+            ],
+        },
+    )
+    report = validate_config(wf_cfg, repo_root=tmp_path)
+    assert report.is_valid(strict=False)
+    assert any(
+        w.key == "classifier_setting.HCR.InputBranch.feature_ancillary" and "year_2024" in w.message
+        for w in report.warnings
+    )
+
+
 if __name__ == "__main__":
     unittest.main()
