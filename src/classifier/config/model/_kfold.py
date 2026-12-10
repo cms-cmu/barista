@@ -40,10 +40,10 @@ def _derive_squares_seeds(base_seed: int | None, model_name: str, offset: int, k
         else seed_fold_root
     )
 
-    sq_weights = Squares(seed_weights_root)
+    sq_weights = Squares(seed_weights_root, kfold_seed) if kfold_seed is not None else Squares(seed_weights_root)
     weight_seed = int(sq_weights.uint(np.array([offset], dtype=np.uint64), bits=32)[0])
 
-    sq_batches = Squares(seed_batches_root)
+    sq_batches = Squares(seed_batches_root, kfold_seed) if kfold_seed is not None else Squares(seed_batches_root)
     batch_seed = int(sq_batches.uint(np.array([offset], dtype=np.uint64), bits=32)[0])
 
     return fold_seed, weight_seed, batch_seed

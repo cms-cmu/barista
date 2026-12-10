@@ -62,6 +62,18 @@ def test_derive_squares_seeds_decorrelation_across_offsets():
     assert seeds_off0[2] != seeds_off1[2] != seeds_off2[2]
 
 
+def test_derive_squares_seeds_decorrelation_across_kfold_seeds():
+    """Verify different kfold-seed-offsets produce mutually distinct fold, weight, and batch seeds."""
+    s0 = _derive_squares_seeds(666, "FvT", 0, ("FvT", "random", 0))
+    s1 = _derive_squares_seeds(666, "FvT", 0, ("FvT", "random", 1))
+    s2 = _derive_squares_seeds(666, "FvT", 0, ("FvT", "random", 2))
+    s3 = _derive_squares_seeds(666, "FvT", 0, ("FvT", "random", 3))
+
+    assert len({s[0] for s in (s0, s1, s2, s3)}) == 4
+    assert len({s[1] for s in (s0, s1, s2, s3)}) == 4
+    assert len({s[2] for s in (s0, s1, s2, s3)}) == 4
+
+
 def test_derive_squares_seeds_model_name_decorrelation():
     """Verify FvT and SvB produce decorrelated seeds at the same offset."""
     fvt_seeds = _derive_squares_seeds(666, "FvT", 0, "kfold")
