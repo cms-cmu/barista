@@ -19,7 +19,7 @@ default-resources:
   # via humanfriendly.parse_timespan (resources.py:860). A unit suffix forces
   # interpretation as minutes/hours. "8h" → 480 min, fits in the work partition's
   # 2-day max. Override per-rule with `resources: runtime = N` where N is minutes.
-  runtime: "8h"
+  runtime: "24h"
   mem_mb: 16000
   cpus_per_task: 4
   tmpdir: "'/tmp'"
