@@ -99,8 +99,16 @@ def main():
     # 7. b-tagging SF Calibration
     if os.path.exists("src/tests/btag_calibration.py"):
         cmd = [sys.executable, "-m", "src.tests.btag_calibration"]
-        success, elapsed = run_command("7/7: b-tagging SF Calibration", cmd)
+        success, elapsed = run_command("7/8: b-tagging SF Calibration", cmd)
         all_results.append(("b-tagging SF Calibration", success, elapsed))
+        if not success:
+            overall_success = False
+
+    # 8. Fixed-WP b-tagging SF
+    if os.path.exists("src/tests/btag_fixedwp.py"):
+        cmd = [sys.executable, "-m", "src.tests.btag_fixedwp"]
+        success, elapsed = run_command("8/8: Fixed-WP b-tagging SF", cmd)
+        all_results.append(("Fixed-WP b-tagging SF", success, elapsed))
         if not success:
             overall_success = False
 
