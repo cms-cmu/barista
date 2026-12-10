@@ -19,7 +19,7 @@ from src.physics.objects.btag_fixedwp import (
     fixedwp_wp_values,
 )
 from src.physics.objects.btv_tools.btag_sf import validate_efficiency_map
-from src.tools.compute_btag_efficiency import compute_map, map_file_name, write_map
+from src.tools.compute_btag_efficiency import compute_map, map_file_name, named_correction, write_maps
 
 ALGO = "btagUParTAK4B"
 WP_VALUES = {"L": 0.05, "M": 0.3, "T": 0.7}
@@ -157,8 +157,11 @@ class TestBtagFixedWP(unittest.TestCase):
         cls.sf_file = _write_sf_file(os.path.join(cls.tmp.name, "btagging.json"))
         cls.jets = _toy_jets()
         text, cls.efficiency_map, cls.report = compute_map(_columns(cls.jets), ALGO, WP_VALUES, "toy", min_jets=1)
-        cls.map_file = os.path.join(cls.tmp.name, map_file_name("toy", "2024"))
-        write_map(text, cls.map_file, ALGO)
+        # second sample: the first third of the events only (different efficiencies)
+        cls.n_other = len(cls.jets) // 3
+        text_other, cls.efficiency_map_other, _ = compute_map(_columns(cls.jets[: cls.n_other]), ALGO, WP_VALUES, "toy_other", min_jets=1)
+        cls.map_file = os.path.join(cls.tmp.name, map_file_name("2024"))
+        write_maps([named_correction(text, "toy", ALGO), named_correction(text_other, "toy_other", ALGO)], cls.map_file, "2024")
 
     @classmethod
     def tearDownClass(cls):
@@ -180,19 +183,56 @@ class TestBtagFixedWP(unittest.TestCase):
         self.assertTrue(effs[0] > effs[1] > effs[2])
 
     def test_efficiency_file(self):
-        template = os.path.join(self.tmp.name, "btagEff_{sample}_{year}.json")
-        eff = BtagEfficiency(template, {"toy_stitched": "toy"})
+        template = os.path.join(self.tmp.name, "btagEff_{year}.json")
+        eff = BtagEfficiency(template, {"toy_stitched": "toy", "toy_split": {"a": "toy", "b": "toy_other"}})
         for sample in ("toy", "toy_stitched"):
             corr = eff.get("2024", sample, ALGO)
             self.assertEqual(corr.evaluate("T", 5, 0.5, 60.0), self.efficiency_map.evaluate("T", 5, 0.5, 60.0))
-        with self.assertRaises(FileNotFoundError):
-            eff.get("2024", "other", ALGO)
+        other = eff.get("2024", "toy_other")
+        self.assertEqual(other.evaluate("T", 5, 0.5, 60.0), self.efficiency_map_other.evaluate("T", 5, 0.5, 60.0))
+        split = eff.get("2024", "toy_split", ALGO)
+        self.assertEqual(list(split), ["a", "b"])
+        self.assertEqual(split["b"].evaluate("M", 0, 0.5, 60.0), self.efficiency_map_other.evaluate("M", 0, 0.5, 60.0))
+        with self.assertRaises(KeyError):
+            eff.get("2024", "missing", ALGO)
+        with self.assertRaises(KeyError):
+            BtagEfficiency(template, {"toy_split": {"a": "toy", "b": "missing"}}).get("2024", "toy_split")
+        # maps derived for another discriminator are refused
+        with self.assertRaises(ValueError):
+            eff.get("2024", "toy", "btagPNetB")
         by_year = BtagEfficiency({"2025": template.replace("{year}", "2024")})
         by_year.get("2025", "toy", ALGO)
         with self.assertRaises(KeyError):
             by_year.get("2024", "toy", ALGO)
         with self.assertRaises(ValueError):
             BtagEfficiency(None)
+        with self.assertRaises(ValueError):
+            write_maps([named_correction(self._text(), "toy", ALGO)] * 2, os.path.join(self.tmp.name, "dup.json"), "2024")
+
+    def _text(self):
+        return compute_map(_columns(self.jets), ALGO, WP_VALUES, "toy", min_jets=1)[0]
+
+    def test_split_sample(self):
+        """Events of a sample using different maps: same result as each subset with its own map."""
+        n = len(self.jets)
+        first = np.arange(n) < self.n_other
+        maps = [(self.efficiency_map_other, first), (self.efficiency_map, ~first)]
+        weights, names = apply_btag_sf_fixedwp(self.jets, ALGO, self.sf_file, maps, ["M", "T"], run_systematics=True)
+        for name, heavy, light in (("btagSF_central", "central", "central"), ("btagSF_up_hf_jes", "up_jes", "central")):
+            expected = np.concatenate([
+                _expected_weight(self.jets[first], self.efficiency_map_other, ["M", "T"], SF_HEAVY[heavy], SF_LIGHT[light]),
+                _expected_weight(self.jets[~first], self.efficiency_map, ["M", "T"], SF_HEAVY[heavy], SF_LIGHT[light]),
+            ])
+            np.testing.assert_allclose(ak.to_numpy(weights[name]), expected, rtol=1e-9)
+        # differs from using one map for all the events
+        single = ak.to_numpy(self._weights(["M", "T"])[0]["btagSF_central"])
+        self.assertFalse(np.allclose(ak.to_numpy(weights["btagSF_central"])[first], single[first]))
+        # an empty category is allowed, masks that are not a partition are not
+        empty = np.zeros(n, dtype=bool)
+        w, _ = apply_btag_sf_fixedwp(self.jets, ALGO, self.sf_file, [(self.efficiency_map, ~empty), (self.efficiency_map_other, empty)], ["M"])
+        np.testing.assert_allclose(ak.to_numpy(w["btagSF_central"]), ak.to_numpy(self._weights(["M"])[0]["btagSF_central"]))
+        with self.assertRaises(ValueError):
+            apply_btag_sf_fixedwp(self.jets, ALGO, self.sf_file, [(self.efficiency_map, first), (self.efficiency_map_other, first)], ["M"])
 
     def _weights(self, working_points, **kwargs):
         return apply_btag_sf_fixedwp(self.jets, ALGO, self.sf_file, self.efficiency_map, working_points, **kwargs)

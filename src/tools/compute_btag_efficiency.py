@@ -6,17 +6,21 @@ under output["jets"]["<process>|<year>"]. The files are read one at a time (the 
 large), so each sample and year must be contained in one file.
 
 For each sample and year the jets are passed to the BTV function compute_btagging_efficiency()
-(src/physics/objects/btv_tools/btag_sf.py) for all the working points of the tagger in the BTV file of the
-year, the map is checked with validate_efficiency_map() and written as
+(src/physics/objects/btv_tools/btag_sf.py) for all the working points of the tagger in the BTV
+file of the year, and the map is checked with validate_efficiency_map(). The maps of a year are
+written to one file, with one correction per sample, named after the sample:
 
-    <output>/btagEff_<process>_<year>.json      correction <tagger>_efficiency(wp, flav, abseta, pt)
+    <output>/btagEff_<year>.json      corrections <process>(wp, flav, abseta, pt)
 
-together with the efficiency plots and a summary (<output>/btag_efficiency_summary.yml).
+together with the efficiency plots and a summary (<output>/btag_efficiency_summary.yml). The
+processes are the keys of the input: a sample split in categories (e.g. the ttB, ttC and ttLF
+events of a ttbar sample) comes as one process per category and gets one map per category.
 
     python -m src.tools.compute_btag_efficiency -i jets__*.coffea -o output_dir
 """
 
 import argparse
+import json
 import logging
 import os
 
@@ -40,8 +44,8 @@ KEY_SEPARATOR = "|"
 COLUMNS = ("pt", "eta", "hadronFlavour", "btagScore")
 
 
-def map_file_name(process: str, year: str) -> str:
-    return f"btagEff_{process}_{year}.json"
+def map_file_name(year: str) -> str:
+    return f"btagEff_{year}.json"
 
 
 def _values(column) -> np.ndarray:
@@ -139,13 +143,38 @@ def compute_map(columns: dict, btag_algo: str, wp_values: dict, label: str = "",
     return text, efficiency_map, report
 
 
-def write_map(text: str, path: str, btag_algo: str):
-    """Write the map and check that the file gives back a valid efficiency map."""
+def named_correction(text: str, process: str, btag_algo: str) -> dict:
+    """The efficiency correction of a CorrectionSet from compute_btagging_efficiency, named `process`."""
+    name = efficiency_name(btag_algo)
+    corrections = [c for c in json.loads(text)["corrections"] if c["name"] == name]
+    if len(corrections) != 1:
+        raise KeyError(f"Expected one correction '{name}' in the efficiency CorrectionSet, found {len(corrections)}")
+    correction = corrections[0]
+    correction["name"] = process
+    # the description names the discriminator: BtagEfficiency.get checks it against the analysis one
+    correction["description"] = f"MC b-tagging efficiency of {process} for {btag_algo}. " + (
+        "Axes: wp (string), flav (int: 0=udsg, 4=c, 5=b), abseta (float), pt (float)."
+    )
+    return correction
+
+
+def write_maps(corrections: list, path: str, year: str):
+    """Write the maps of a year to one file and check that each of them reads back as a valid map."""
+    names = [c["name"] for c in corrections]
+    if len(set(names)) != len(names):
+        raise ValueError(f"Repeated sample(s) in the efficiency maps of {year}: {names}")
+    cset = {
+        "schema_version": 2,
+        "description": f"MC b-tagging efficiency maps {year}",
+        "corrections": corrections,
+    }
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path, "w") as f:
-        f.write(text)
-    validate_efficiency_map(correctionlib.CorrectionSet.from_file(path)[efficiency_name(btag_algo)])
-    logging.info(f"Wrote {path}")
+        json.dump(cset, f, indent=1)
+    written = correctionlib.CorrectionSet.from_file(path)
+    for name in names:
+        validate_efficiency_map(written[name])
+    logging.info(f"Wrote {path} ({len(names)} samples: {names})")
 
 
 def main():
@@ -162,10 +191,11 @@ def main():
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     with open(args.corrections) as f:
-        corrections = yaml.safe_load(f)
+        corrections_metadata = yaml.safe_load(f)
 
     summary = {}
     done = {}
+    corrections = {}
     for input_file in args.input:
         samples = load(input_file).get("jets")
         if not samples:
@@ -175,12 +205,18 @@ def main():
                 raise ValueError(f"{key} found in both {done[key]} and {input_file}: merge the jet columns of a sample first")
             done[key] = input_file
             process, year = key.split(KEY_SEPARATOR)
-            btag_algo = corrections[year]["btag_algo"]
-            wp_values = fixedwp_wp_values(corrections[year]["btagSF"], btag_algo)
+            btag_algo = corrections_metadata[year]["btag_algo"]
+            wp_values = fixedwp_wp_values(corrections_metadata[year]["btagSF"], btag_algo)
             label = f"{process} {year}"
+            if len(_values(samples[key]["pt"])) == 0:
+                # e.g. a category of a split sample without events: no map, so that using it
+                # in the analysis fails instead of silently taking efficiencies of 0
+                logging.warning(f"{label}: no jets, no efficiency map written")
+                summary.setdefault(year, {})[process] = {"nJet": {_FLAVOR_LABEL[f]: 0 for f in _FLAVORS}, "skipped": True}
+                continue
             logging.info(f"{label}: {btag_algo}, working points {wp_values}")
             text, efficiency_map, report = compute_map(samples[key], btag_algo, wp_values, label, args.min_jets, args.working_points)
-            write_map(text, os.path.join(args.output, map_file_name(process, year)), btag_algo)
+            corrections.setdefault(year, []).append(named_correction(text, process, btag_algo))
             summary.setdefault(year, {})[process] = report | {"btag_algo": btag_algo, "working_points": wp_values}
             if not args.no_plots:
                 import matplotlib
@@ -192,6 +228,9 @@ def main():
                     efficiency_map, list(wp_values), btag_algo, label, os.path.join(args.output, "plots", year, process)
                 )
         del samples
+
+    for year in sorted(corrections):
+        write_maps(sorted(corrections[year], key=lambda c: c["name"]), os.path.join(args.output, map_file_name(year)), year)
 
     path = os.path.join(args.output, "btag_efficiency_summary.yml")
     with open(path, "w") as f:
