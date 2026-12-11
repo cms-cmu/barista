@@ -50,3 +50,20 @@ table tr:hover td {
   color: var(--sl-color-accent-high);
   border: 1px solid var(--sl-color-accent);
 }
+
+/* Mermaid flowcharts */
+.mermaid-wrapper {
+  margin: 1.25rem 0;
+  padding: 1rem;
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 0.5rem;
+  background-color: var(--sl-color-bg);
+  overflow-x: auto;
+}
+
+.mermaid-wrapper pre.mermaid {
+  margin: 0;
+  background: transparent;
+  border: none;
+  text-align: center;
+}

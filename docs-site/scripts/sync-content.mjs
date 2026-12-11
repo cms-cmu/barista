@@ -16,7 +16,7 @@ const SITE_PAGES_DIR = path.join(SITE_DIR, 'src', 'site-pages');
 
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp']);
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'archive', 'output', 'roasts', 'docs-site', '.astro', 'dist', '__pycache__', '.claude', '.agents']);
-const SKIP_NON_README_MD = new Set(['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'REFACTOR_NOTES.md']);
+const SKIP_NON_README_MD = new Set(['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'REFACTOR_NOTES.md', 'PhaseE_MixedData_Closure.md']);
 const SKIP_DOCS_FILES = new Set([
   'mkdocs.yml',
   'requirements.txt',
