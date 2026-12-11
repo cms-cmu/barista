@@ -240,3 +240,10 @@ repo_activity_output/
 
 # Old Snakemake file
 Snakefile_trigweights.smk
+
+# Astro docs-site generated/build artifacts
+docs-site/src/content/docs/
+docs-site/dist/
+docs-site/node_modules/
+docs-site/.astro/
+!docs-site/scripts/
