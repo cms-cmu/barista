@@ -3939,9 +3939,8 @@ def _copy_script(r: dict, ckpt: str, eos_url: str, dst_dir: str, ps: dict, jobs:
         fi
         rm -f "$HT"
         """) if htaccess else ""
-    return textwrap.dedent(f"""\
+    inner = textwrap.dedent(f"""\
         set -uo pipefail
-        cd {rq(ckpt)} 2>/dev/null || {{ echo "no checkout at {ckpt} on $(hostname): nothing to copy. \\`{TOOL} checkout\\` rebuilds the code, but a cleaned or deleted checkout's outputs are gone" >&2; exit 4; }}
         command -v xrdcp >/dev/null || {{ echo "xrdcp not found on $(hostname)" >&2; exit 2; }}
         {_xrd_auth(eos_url, *proxy_candidates())}
         [ -n "$PROXY" ] || (klist -s 2>/dev/null && klist 2>/dev/null | grep -q "Default principal: .*@{realm}$") || {{ echo "no grid proxy with time left on $(hostname) and no {realm} kerberos ticket: run \\`{TOOL} proxy\\`" >&2; exit 3; }}
@@ -4017,6 +4016,21 @@ with open(sys.argv[1], "r", errors="replace") as f_in, open(sys.argv[3], "w") as
         ' _ \\
             | awk '/^FAILED/ {{ print; fail++ }} /^ok/ {{ ok++; if (ok % 100 == 0) print "  ... " ok " copied" }} END {{ printf "done: %d copied, %d failed\\n", ok, fail; exit fail>0 }}'
     """)
+    wrapper = textwrap.dedent(f"""\
+        set -uo pipefail
+        cd {rq(ckpt)} 2>/dev/null || {{ echo "no checkout at {ckpt} on $(hostname): nothing to copy. \\`{TOOL} checkout\\` rebuilds the code, but a cleaned or deleted checkout's outputs are gone" >&2; exit 4; }}
+        if command -v xrdcp >/dev/null 2>&1; then
+            bash -s <<'__ROAST_COPY_EOF__'
+    """) + inner + "\n__ROAST_COPY_EOF__\n" + textwrap.dedent("""\
+        elif [ -x ./run_container ]; then
+            ./run_container bash -s <<'__ROAST_COPY_EOF__'
+    """) + inner + "\n__ROAST_COPY_EOF__\n" + textwrap.dedent("""\
+        else
+            echo "xrdcp not found on $(hostname)" >&2
+            exit 2
+        fi
+    """)
+    return wrapper
 
 
 def _copy_failure_hint(rc: int, credential_hint: str) -> str:
