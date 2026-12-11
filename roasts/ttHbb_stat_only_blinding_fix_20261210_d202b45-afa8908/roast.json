@@ -1,0 +1,153 @@
+{
+  "id": "ttHbb_stat_only_blinding_fix_20261210_d202b45-afa8908",
+  "label": "ttHbb_stat_only_blinding_fix",
+  "analysis": "ttHbb",
+  "created": "2026-12-10 12:15:09",
+  "owner": "Alejandro Gomez",
+  "barista": {
+    "sha": "d202b45e2295b5671c8facfddca4b193556bc6ab",
+    "origin": "ssh://git@gitlab.cern.ch:7999/cms-cmu/barista.git",
+    "web": "https://gitlab.cern.ch/cms-cmu/barista"
+  },
+  "coffea4bees": {
+    "sha": "afa89083626a3aba05d26f001adfb4e82fef7a59",
+    "origin": "ssh://git@gitlab.cern.ch:7999/cms-cmu/coffea4bees.git",
+    "web": "https://gitlab.cern.ch/cms-cmu/coffea4bees"
+  },
+  "config": {
+    "source": "coffea4bees/workflows/config/ttHbb_stat_only_F_blinding_fix.yml",
+    "captured": "config.yml",
+    "sha256": "148bc77eb6694ae6e8a2ec0d0f3ef173ac804546a437931558b1a5756598a960",
+    "validation": {
+      "valid": true,
+      "errors": 0,
+      "warnings": 1,
+      "infos": 1
+    }
+  },
+  "user_paths": {
+    "eos_prod": "root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod",
+    "web_prod": "root://eosuser.cern.ch//eos/user/a/algomez/www/ttHbb/prod"
+  },
+  "steps": [
+    {
+      "name": "F",
+      "host": "cmslpc",
+      "snakefile": "coffea4bees/workflows/Snakefile_PhaseF.smk",
+      "targets": "",
+      "extra": "",
+      "runs": [
+        {
+          "ts": "2026-12-10 12:17:03",
+          "cores": 4,
+          "extra": "-n",
+          "user_extra": "",
+          "targets": "",
+          "dry_run": true,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_stat_only_blinding_fix_d202b45-afa8908_F",
+          "ssh": "algomez@cmslpc342.fnal.gov",
+          "config_sha256": "148bc77eb669"
+        },
+        {
+          "ts": "2026-12-10 12:50:05",
+          "cores": 4,
+          "extra": "",
+          "user_extra": "",
+          "targets": "",
+          "dry_run": false,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_stat_only_blinding_fix_d202b45-afa8908_F",
+          "ssh": "algomez@cmslpc342.fnal.gov",
+          "config_sha256": "148bc77eb669"
+        }
+      ]
+    }
+  ],
+  "hosts": {
+    "cmslpc": {
+      "checkout": "/uscms_data/d3/algomez/ttHbb/prod/ttHbb_stat_only_blinding_fix_20261210_d202b45-afa8908/barista",
+      "ssh": "algomez@cmslpc342.fnal.gov",
+      "checked_out": "2026-12-10 12:17:01"
+    }
+  },
+  "publish": {
+    "eos": "/eos/user/a/algomez/www/ttHbb/prod/ttHbb_stat_only_blinding_fix_20261210_d202b45-afa8908",
+    "url": "https://plotsalgomez.webtest.cern.ch/ttHbb/prod/ttHbb_stat_only_blinding_fix_20261210_d202b45-afa8908/",
+    "ts": "2026-12-10 14:43:13",
+    "ok": true,
+    "pages": [
+      "logs/F_rulegraph.svg",
+      "logs/F_summary.txt",
+      "output/ttHbb/PhaseF_1_analysis/cutflow_crosscheck_ttHbb_stat_only.html",
+      "output/ttHbb/PhaseF_1_analysis/cutflow_ttHbb_stat_only.html",
+      "output/ttHbb/PhaseF_1_analysis/plots_ttHbb_stat_only/index.html",
+      "output/ttHbb/PhaseF_1_analysis/plots_ttbar3b_MC_vs_d3/index.html",
+      "output/ttHbb/PhaseF_1_analysis/plots_ttbar_MC_vs_d3/index.html",
+      "output/ttHbb/PhaseF_1_analysis/ttbar_MC_vs_d3_cutflow.html",
+      "output/ttHbb/PhaseF_2_stats/summary.html"
+    ]
+  },
+  "history": [
+    {
+      "ts": "2026-12-10 12:15:09",
+      "event": "new"
+    },
+    {
+      "ts": "2026-12-10 12:17:01",
+      "event": "checkout",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-10 12:17:03",
+      "event": "submit",
+      "step": "F",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-10 12:50:05",
+      "event": "submit",
+      "step": "F",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-10 14:27:17",
+      "event": "publish",
+      "host": "cmslpc",
+      "ok": false
+    },
+    {
+      "ts": "2026-12-10 14:35:51",
+      "event": "publish",
+      "host": "cmslpc",
+      "ok": false
+    },
+    {
+      "ts": "2026-12-10 14:36:17",
+      "event": "publish",
+      "host": "cmslpc",
+      "ok": true
+    },
+    {
+      "ts": "2026-12-10 14:43:13",
+      "event": "publish",
+      "host": "cmslpc",
+      "ok": true
+    },
+    {
+      "ts": "2026-12-10 16:38:10",
+      "event": "archive",
+      "host": "cmslpc",
+      "ok": true
+    }
+  ],
+  "notes": "Phase F rerun of ttHbb_stat_only_20261203_2f6ca94-20ed9f4 with independent per-(SvB*,ps*) blinding and ttHbbSvBHists.ps on (50, 0, 1).",
+  "category": "",
+  "archive": {
+    "eos": "root://cmseos.fnal.gov//store/user/algomez/HH4b_prod/ttHbb_stat_only_blinding_fix_20261210_d202b45-afa8908",
+    "ts": "2026-12-10 16:38:10",
+    "ok": true
+  }
+}
