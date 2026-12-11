@@ -4374,6 +4374,7 @@ def _copy_script(r: dict, ckpt: str, eos_url: str, dst_dir: str, ps: dict, jobs:
     return textwrap.dedent(f"""\
         set -uo pipefail
         cd {rq(ckpt)} 2>/dev/null || {{ echo "no checkout at {ckpt} on $(hostname): nothing to copy. \\`{TOOL} checkout\\` rebuilds the code, but a cleaned or deleted checkout's outputs are gone" >&2; exit 4; }}
+        [ -d .pixi/envs/default/bin ] && PATH="$PWD/.pixi/envs/default/bin:$PATH"
         command -v xrdcp >/dev/null || {{ echo "xrdcp not found on $(hostname)" >&2; exit 2; }}
         {_xrd_auth(eos_url, *proxy_candidates())}
         [ -n "$PROXY" ] || (klist -s 2>/dev/null && klist 2>/dev/null | grep -q "Default principal: .*@{realm}$") || {{ echo "no grid proxy with time left on $(hostname) and no {realm} kerberos ticket: run \\`{TOOL} proxy\\`" >&2; exit 3; }}

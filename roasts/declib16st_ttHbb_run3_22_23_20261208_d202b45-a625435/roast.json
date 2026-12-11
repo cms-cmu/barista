@@ -1,0 +1,187 @@
+{
+  "id": "declib16st_ttHbb_run3_22_23_20261208_d202b45-a625435",
+  "label": "declib16st_ttHbb_run3_22_23",
+  "analysis": "ttHbb",
+  "created": "2026-12-08 09:16:19",
+  "owner": "Alejandro Gomez",
+  "barista": {
+    "sha": "d202b45e2295b5671c8facfddca4b193556bc6ab",
+    "origin": "ssh://git@gitlab.cern.ch:7999/cms-cmu/barista.git",
+    "web": "https://gitlab.cern.ch/cms-cmu/barista"
+  },
+  "coffea4bees": {
+    "sha": "e5a94d9249b908498e662818040d630b754d67fd",
+    "origin": "ssh://git@gitlab.cern.ch:7999/cms-cmu/coffea4bees.git",
+    "web": "https://gitlab.cern.ch/cms-cmu/coffea4bees"
+  },
+  "config": {
+    "source": "coffea4bees/workflows/config/declustered_run3_22_23_library_16x_stitched_ttHbb.yml",
+    "captured": "config.yml",
+    "sha256": "caaddcf26a9baa655c0276521c07d4d9a53d725e9434acca01ec88b21a676dcc",
+    "validation": {
+      "valid": true,
+      "errors": 0,
+      "warnings": 0,
+      "infos": 1
+    }
+  },
+  "inputs": {
+    "upstream": [
+      {
+        "id": "ttHbb_stat_only_run3_4m3t_wp_20261204_95ab3b9-4d27859",
+        "barista": "186bcebddc8c73c845b0fc93fb4a01f0764ec52c",
+        "coffea4bees": "54525c7101319203622ccd560affa59e2bc8a591",
+        "eos": "root://cmseos.fnal.gov//store/user/algomez/HH4b_prod/ttHbb_stat_only_run3_4m3t_wp_20261204_95ab3b9-4d27859",
+        "archived": true
+      }
+    ],
+    "refs": {
+      "FvT": {
+        "url": "{roast:ttHbb}/friend/FvT_ttHbb_stitched/result.json@@analysis.0.merged",
+        "roast": "ttHbb_stat_only_run3_4m3t_wp_20261204_95ab3b9-4d27859"
+      },
+      "jcm_hists": {
+        "url": "root://cmseos.fnal.gov//store/user/algomez/HH4b_prod/ttHbb_stat_only_run3_4m3t_wp_20261204_95ab3b9-4d27859/output/ttHbb_Run3/PhaseB_1_computeJCM/histAll_NoJCM.coffea",
+        "roast": "ttHbb_stat_only_run3_4m3t_wp_20261204_95ab3b9-4d27859"
+      },
+      "SvB_model": {
+        "url": "{roast:ttHbb}/classifier/SvB_ttHbb_stitched/result.json",
+        "roast": "ttHbb_stat_only_run3_4m3t_wp_20261204_95ab3b9-4d27859"
+      }
+    }
+  },
+  "user_paths": {
+    "eos_prod": "root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod",
+    "web_prod": "root://eosuser.cern.ch//eos/user/a/algomez/www/ttHbb/prod"
+  },
+  "steps": [
+    {
+      "name": "DeClustered",
+      "host": "cmslpc",
+      "snakefile": "coffea4bees/workflows/Snakefile_DeClustered.smk",
+      "targets": "",
+      "extra": "",
+      "runs": [
+        {
+          "ts": "2026-12-08 09:17:24",
+          "cores": 4,
+          "extra": "-n",
+          "user_extra": "",
+          "targets": "",
+          "dry_run": true,
+          "test": false,
+          "resume": false,
+          "window": "declib16st_ttHbb_run3_22_23_d202b45-a625435_DeClustered",
+          "ssh": "algomez@cmslpc314.fnal.gov",
+          "config_sha256": "caaddcf26a9b"
+        },
+        {
+          "ts": "2026-12-08 09:19:35",
+          "cores": 4,
+          "extra": "",
+          "user_extra": "",
+          "targets": "",
+          "dry_run": false,
+          "test": false,
+          "resume": false,
+          "window": "declib16st_ttHbb_run3_22_23_d202b45-a625435_DeClustered",
+          "ssh": "algomez@cmslpc314.fnal.gov",
+          "config_sha256": "caaddcf26a9b"
+        },
+        {
+          "ts": "2026-12-08 10:00:18",
+          "cores": 4,
+          "extra": "",
+          "user_extra": "",
+          "targets": "",
+          "dry_run": false,
+          "test": false,
+          "resume": true,
+          "window": "declib16st_ttHbb_run3_22_23_d202b45-a625435_DeClustered",
+          "ssh": "algomez@cmslpc314.fnal.gov",
+          "config_sha256": "caaddcf26a9b"
+        }
+      ]
+    }
+  ],
+  "hosts": {
+    "cmslpc": {
+      "checkout": "/uscms_data/d3/algomez/ttHbb/prod/declib16st_ttHbb_run3_22_23_20261208_d202b45-a625435/barista",
+      "ssh": "algomez@cmslpc314.fnal.gov",
+      "checked_out": "2026-12-08 10:00:16"
+    }
+  },
+  "publish": {
+    "eos": "/eos/user/a/algomez/www/ttHbb/prod/declib16st_ttHbb_run3_22_23_20261208_d202b45-a625435",
+    "url": "https://plotsalgomez.webtest.cern.ch/ttHbb/prod/declib16st_ttHbb_run3_22_23_20261208_d202b45-a625435/",
+    "ts": "2026-12-09 09:23:55",
+    "ok": true,
+    "pages": [
+      "logs/DeClustered_rulegraph.svg",
+      "logs/DeClustered_summary.txt",
+      "output/declib16st_ttHbb_run3_22_23_20261208_d202b45-a625435/D5/cutflow_monitoring.html",
+      "output/declib16st_ttHbb_run3_22_23_20261208_d202b45-a625435/D5/plots/index.html",
+      "output/declib16st_ttHbb_run3_22_23_20261208_d202b45-a625435/D5/seed_study/index.html",
+      "output/declib16st_ttHbb_run3_22_23_20261208_d202b45-a625435/D5/svb_bootstrap/index.html"
+    ]
+  },
+  "history": [
+    {
+      "ts": "2026-12-08 09:16:19",
+      "event": "new"
+    },
+    {
+      "ts": "2026-12-08 09:17:19",
+      "event": "checkout",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-08 09:17:24",
+      "event": "submit",
+      "step": "DeClustered",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-08 09:19:35",
+      "event": "submit",
+      "step": "DeClustered",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-08 10:00:16",
+      "event": "checkout",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-08 10:00:18",
+      "event": "resume",
+      "step": "DeClustered",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-09 09:23:55",
+      "event": "publish",
+      "host": "cmslpc",
+      "ok": true
+    },
+    {
+      "ts": "2026-12-09 09:24:18",
+      "event": "archive",
+      "host": "cmslpc",
+      "ok": false
+    },
+    {
+      "ts": "2026-12-09 09:24:53",
+      "event": "archive",
+      "host": "cmslpc",
+      "ok": true
+    }
+  ],
+  "notes": "",
+  "category": "declustered",
+  "archive": {
+    "eos": "root://cmseos.fnal.gov//store/user/algomez/HH4b_prod/declib16st_ttHbb_run3_22_23_20261208_d202b45-a625435",
+    "ts": "2026-12-09 09:24:53",
+    "ok": true
+  }
+}
