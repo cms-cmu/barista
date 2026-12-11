@@ -1,0 +1,374 @@
+---
+import fs from 'node:fs';
+import path from 'node:path';
+
+interface RoastSummary {
+  id: string;
+  label: string;
+  category: string;
+  family: string;
+  created: string;
+  owner: string;
+  baristaSha: string;
+  coffea4beesSha: string;
+  configFile: string;
+  resultsUrl: string;
+  hasMarkdownPage: boolean;
+}
+
+function classifyRoast(label: string, id: string): { category: string; family: string } {
+  const l = (label + ' ' + id).toLowerCase();
+  let category = 'Other';
+  if (l.includes('tthbb') || l.includes('tth')) {
+    category = 'ttHbb';
+  } else if (l.includes('nominal')) {
+    category = 'HH4b (Nominal)';
+  } else if (l.includes('hh4b') || l.includes('quadjet') || l.includes('bbbb')) {
+    category = 'HH4b';
+  } else if (l.includes('declib') || l.includes('declustered') || l.includes('liba') || l.includes('libb')) {
+    category = 'Synthetic / Library';
+  } else if (l.includes('mixeddata') || l.includes('mix')) {
+    category = 'Mixed Data';
+  } else if (l.includes('mvd')) {
+    category = 'MVD';
+  } else if (l.includes('trig')) {
+    category = 'Trigger Weights';
+  } else if (l.includes('skim')) {
+    category = 'Skims';
+  } else if (l.includes('lowpt')) {
+    category = 'Low pT';
+  }
+
+  // Extract a clean family name: strip run and date suffixes
+  const parts = label.split('_');
+  let familyParts = [];
+  for (const part of parts) {
+    if (part.startsWith('run') || part.startsWith('202') || part.match(/^[0-9a-f]{7}$/)) {
+      break;
+    }
+    familyParts.push(part);
+  }
+  const family = familyParts.length > 0 ? familyParts.join('_') : label;
+
+  return { category, family };
+}
+
+const candidateDirs = [
+  path.resolve('../coffea4bees/roasts'),
+  path.resolve('../bbreww/roasts'),
+  path.resolve('../roasts'),
+];
+const prodDocsDir = path.resolve('src/content/docs/prod');
+const roasts: RoastSummary[] = [];
+const seenIds = new Set<string>();
+
+for (const roastsDir of candidateDirs) {
+  if (fs.existsSync(roastsDir)) {
+    const entries = fs.readdirSync(roastsDir);
+    for (const entry of entries) {
+      if (seenIds.has(entry)) continue;
+      const manifestPath = path.join(roastsDir, entry, 'roast.json');
+      if (fs.existsSync(manifestPath)) {
+        try {
+          const raw = fs.readFileSync(manifestPath, 'utf-8');
+          const data = JSON.parse(raw);
+          const roastId = data.id || entry;
+          if (seenIds.has(roastId)) continue;
+          seenIds.add(roastId);
+
+          const roastLabel = data.label || entry;
+          const { category, family } = classifyRoast(roastLabel, roastId);
+
+          const mdPath = path.join(prodDocsDir, `${roastId}.md`);
+          const hasMarkdown = fs.existsSync(mdPath);
+
+          roasts.push({
+            id: roastId,
+            label: roastLabel,
+            category,
+            family,
+            created: (data.created || '').split(' ')[0] || '',
+            owner: data.owner || '',
+            baristaSha: (data.barista?.sha || '').slice(0, 7),
+            coffea4beesSha: (data.coffea4bees?.sha || '').slice(0, 7),
+            configFile: path.basename(data.config?.source || data.config?.captured || 'config.yml'),
+            resultsUrl: data.publish?.url || '',
+            hasMarkdownPage: hasMarkdown,
+          });
+        } catch {
+          // ignore corrupted json
+        }
+      }
+    }
+  }
+}
+
+// Sort descending by date
+roasts.sort((a, b) => b.created.localeCompare(a.created));
+
+const totalCount = roasts.length;
+// Order categories by count
+const categoryCounts: Record<string, number> = {};
+roasts.forEach(r => {
+  categoryCounts[r.category] = (categoryCounts[r.category] || 0) + 1;
+});
+const categories = Object.keys(categoryCounts).sort((a, b) => categoryCounts[b] - categoryCounts[a]);
+---
+
+<div class="roast-dashboard">
+  <div class="dashboard-controls">
+    <div class="search-box">
+      <input 
+        type="text" 
+        id="roast-search-input" 
+        placeholder="Filter roasts by name, SHA, family, or owner..." 
+        autocomplete="off"
+      />
+    </div>
+    
+    <div class="category-pills">
+      <button class="pill active" data-category="ALL">
+        All <span class="count">{totalCount}</span>
+      </button>
+      {categories.map(cat => (
+        <button class="pill" data-category={cat}>
+          {cat} <span class="count">{categoryCounts[cat]}</span>
+        </button>
+      ))}
+    </div>
+  </div>
+
+  <div class="table-wrapper">
+    <table id="roast-data-table">
+      <thead>
+        <tr>
+          <th style="width: 110px;">Date</th>
+          <th style="width: 160px;">Category</th>
+          <th>Roast Identifier & Config</th>
+          <th style="width: 140px;">Git Pinned SHAs</th>
+          <th style="width: 110px;">Owner</th>
+          <th style="width: 90px;">Results</th>
+        </tr>
+      </thead>
+      <tbody>
+        {roasts.map(r => (
+          <tr 
+            data-category={r.category} 
+            data-search={`${r.id} ${r.label} ${r.category} ${r.family} ${r.baristaSha} ${r.coffea4beesSha} ${r.owner} ${r.configFile}`.toLowerCase()}
+          >
+            <td class="date-cell"><code>{r.created || '—'}</code></td>
+            <td>
+              <span class="cat-badge">{r.category}</span>
+              <div class="family-sub">{r.family}</div>
+            </td>
+            <td>
+              <div class="roast-title">
+                {r.hasMarkdownPage ? (
+                  <a href={`/prod/${r.id}/`}>{r.label}</a>
+                ) : (
+                  <strong>{r.label}</strong>
+                )}
+              </div>
+              <div class="config-sub"><code>{r.configFile}</code></div>
+              <div class="id-sub">{r.id}</div>
+            </td>
+            <td class="sha-cell">
+              <div><small>barista:</small> <code>{r.baristaSha || '—'}</code></div>
+              <div><small>c4bees:</small> <code>{r.coffea4beesSha || '—'}</code></div>
+            </td>
+            <td class="owner-cell">{r.owner || '—'}</td>
+            <td class="results-cell">
+              {r.resultsUrl ? (
+                <a href={r.resultsUrl} target="_blank" rel="noopener" class="results-link">CERNBox ↗</a>
+              ) : (
+                <span class="no-results">—</span>
+              )}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+  function initFilter() {
+    const input = document.getElementById('roast-search-input') as HTMLInputElement | null;
+    const pills = document.querySelectorAll<HTMLButtonElement>('.category-pills .pill');
+    const rows = document.querySelectorAll<HTMLTableRowElement>('#roast-data-table tbody tr');
+
+    let currentCat = 'ALL';
+    let currentQuery = '';
+
+    function filterRows() {
+      rows.forEach(row => {
+        const cat = row.getAttribute('data-category') || '';
+        const search = row.getAttribute('data-search') || '';
+
+        const catMatches = currentCat === 'ALL' || cat === currentCat;
+        const searchMatches = !currentQuery || search.includes(currentQuery);
+
+        row.style.display = catMatches && searchMatches ? '' : 'none';
+      });
+    }
+
+    if (input) {
+      input.addEventListener('input', (e) => {
+        currentQuery = (e.target as HTMLInputElement).value.toLowerCase().trim();
+        filterRows();
+      });
+    }
+
+    pills.forEach(pill => {
+      pill.addEventListener('click', () => {
+        pills.forEach(p => p.classList.remove('active'));
+        pill.classList.add('active');
+        currentCat = pill.getAttribute('data-category') || 'ALL';
+        filterRows();
+      });
+    });
+  }
+
+  initFilter();
+  document.addEventListener('astro:page-load', initFilter);
+</script>
+
+<style>
+  .roast-dashboard {
+    margin: 1.5rem 0;
+  }
+  .dashboard-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    padding: 1.2rem;
+    background: var(--sl-color-gray-6);
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 8px;
+    margin-bottom: 1.5rem;
+  }
+  .search-box input {
+    width: 100%;
+    padding: 0.65rem 1rem;
+    font-size: 0.95rem;
+    background: var(--sl-color-black);
+    color: var(--sl-color-white);
+    border: 1px solid var(--sl-color-gray-4);
+    border-radius: 6px;
+  }
+  .category-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.35rem 0.75rem;
+    background: var(--sl-color-gray-5);
+    color: var(--sl-color-gray-2);
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 9999px;
+    font-size: 0.8rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .pill:hover {
+    background: var(--sl-color-gray-4);
+    color: var(--sl-color-white);
+  }
+  .pill.active {
+    background: var(--sl-color-accent);
+    color: #fff;
+    border-color: var(--sl-color-accent);
+  }
+  .pill .count {
+    display: inline-block;
+    padding: 0.1rem 0.4rem;
+    border-radius: 9999px;
+    background: rgba(0, 0, 0, 0.25);
+    font-size: 0.7rem;
+  }
+  .table-wrapper {
+    overflow-x: auto;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 8px;
+  }
+  #roast-data-table {
+    margin: 0;
+    width: 100%;
+    border-collapse: collapse;
+  }
+  #roast-data-table th {
+    background: var(--sl-color-gray-6);
+    padding: 0.75rem 0.85rem;
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--sl-color-gray-2);
+    border-bottom: 2px solid var(--sl-color-gray-5);
+  }
+  #roast-data-table td {
+    padding: 0.75rem 0.85rem;
+    border-bottom: 1px solid var(--sl-color-gray-5);
+    font-size: 0.85rem;
+    vertical-align: top;
+  }
+  .cat-badge {
+    display: inline-block;
+    padding: 0.15rem 0.5rem;
+    background: var(--sl-color-accent-low);
+    color: var(--sl-color-accent-high);
+    border: 1px solid var(--sl-color-accent);
+    border-radius: 4px;
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+  .family-sub {
+    font-size: 0.75rem;
+    color: var(--sl-color-gray-3);
+    margin-top: 0.2rem;
+  }
+  .roast-title a {
+    font-weight: 600;
+    color: var(--sl-color-accent-high);
+    text-decoration: none;
+  }
+  .roast-title a:hover {
+    text-decoration: underline;
+  }
+  .config-sub {
+    font-size: 0.75rem;
+    color: var(--sl-color-gray-3);
+    margin-top: 0.2rem;
+  }
+  .id-sub {
+    font-size: 0.7rem;
+    color: var(--sl-color-gray-4);
+    font-family: var(--sl-font-mono);
+  }
+  .sha-cell {
+    font-size: 0.75rem;
+  }
+  .sha-cell small {
+    color: var(--sl-color-gray-3);
+  }
+  .results-link {
+    display: inline-block;
+    padding: 0.2rem 0.5rem;
+    background: #0d3b66;
+    color: #9cd5ff;
+    border-radius: 4px;
+    text-decoration: none;
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+  .results-link:hover {
+    background: #154c82;
+  }
+  .no-results {
+    color: var(--sl-color-gray-4);
+  }
+</style>

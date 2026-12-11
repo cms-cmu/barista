@@ -62,16 +62,12 @@ variables:
   GIT_SUBMODULE_FORCE_HTTPS: "true"
   BBREWW_BRANCH: '$CI_COMMIT_REF_NAME'
   COFFEA4BEES_BRANCH: '$CI_COMMIT_REF_NAME'
-  MKDOCS_VERSION: '1.5.3'
-  MATERIAL_VERSION: '9.5.3'
   RUN_PAGES: "false"  # Control whether to run the pages job
   DATASET: coffea4bees/metadata/datasets/
 
 include:
   - local: 'software/dockerfiles/stages_build.yml'
   - local: 'src/workflows/gitlab-CI/stages_code.yml'
-  - project: 'authoring/documentation/mkdocs-ci'
-    file: 'mkdocs-gitlab-pages.gitlab-ci.yml'
 
 stages:
   - build
@@ -192,16 +188,24 @@ bbreww_pipeline:
   retry: 2
 
 
+.docs_build_base:
+  image: registry.cern.ch/docker.io/library/node:24
+  script:
+    - |
+      for repo_info in "coffea4bees:${COFFEA4BEES_BRANCH}:DEPLOY_TOKEN_USERNAME_COFFEA4BEES:DEPLOY_TOKEN_PASSWORD_COFFEA4BEES" "bbreww:${BBREWW_BRANCH}:DEPLOY_TOKEN_USERNAME_BBREWW:DEPLOY_TOKEN_PASSWORD_BBREWW"; do
+        IFS=: read -r repo branch uvar pvar <<< "$repo_info"
+        user="${!uvar:-gitlab-ci-token}"
+        pass="${!pvar:-$CI_JOB_TOKEN}"
+        url="https://${user}:${pass}@gitlab.cern.ch/cms-cmu/${repo}.git"
+        git ls-remote --exit-code --heads "$url" "$branch" >/dev/null 2>&1 || branch="master"
+        git clone --depth=1 --branch "$branch" "$url" "${repo}/" || echo "Warning: could not clone ${repo}"
+      done
+    - cd docs-site && npm ci && npm run build && mv dist ../public
+
 validation:
-  before_script:
-    # The cupping notes are derived from roasts/*/roast.json and are not committed: a
-    # generated index that every roast rewrites conflicts on each parallel publish.  Must
-    # run before update_mkdocs_nav.sh, which globs docs/prod to build the nav.
-    - python3 src/tools/roast.py index
-    - bash docs/sync_readmes.sh
-    - bash docs/update_mkdocs_nav.sh
-    - cp docs/mkdocs.yml .
-    - cp docs/requirements.txt .
+  extends: .docs_build_base
+  stage: validation
+  needs: []
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       when: always
@@ -212,16 +216,12 @@ pages:
   # docs site only updates when the whole CI is green.  An empty `needs` starts it right
   # away, independent of the other stages: docs publish in a couple of minutes, and a
   # failure elsewhere in the pipeline no longer blocks them.
+  extends: .docs_build_base
+  stage: pages
   needs: []
-  before_script:
-    # The cupping notes are derived from roasts/*/roast.json and are not committed: a
-    # generated index that every roast rewrites conflicts on each parallel publish.  Must
-    # run before update_mkdocs_nav.sh, which globs docs/prod to build the nav.
-    - python3 src/tools/roast.py index
-    - bash docs/sync_readmes.sh
-    - bash docs/update_mkdocs_nav.sh
-    - cp docs/mkdocs.yml .
-    - cp docs/requirements.txt .
+  artifacts:
+    paths:
+      - public
   rules:
     - if: '$CI_PIPELINE_SOURCE == "push" && ($CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "master")'
       when: always
