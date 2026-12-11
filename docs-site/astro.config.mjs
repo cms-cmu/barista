@@ -3,17 +3,21 @@ import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
+import remarkMermaid from './scripts/remark-mermaid.mjs';
 
 export default defineConfig({
 	site: 'https://barista.docs.cern.ch',
 	markdown: {
-		remarkPlugins: [remarkMath],
+		remarkPlugins: [remarkMermaid, remarkMath],
 		rehypePlugins: [rehypeKatex],
 	},
 	integrations: [
 		starlight({
 			title: 'Barista Docs',
 			description: 'CMS HH->4b & ttH->bb Physics Analysis Framework at CMU',
+			components: {
+				Footer: './src/components/MermaidFooter.astro',
+			},
 			customCss: [
 				'katex/dist/katex.min.css',
 				'./src/styles/custom.css',
