@@ -9,6 +9,12 @@ login node, synchronously, and reports `local_job_<rule>_<jobid>` (understood by
 
 The GPU rule list can be extended with `--config lxplus_condor_rules=rule1,rule2` or the
 LXPLUS_CONDOR_RULES environment variable; `--config lxplus_condor_all=True` sends every rule.
+
+A rule in the list can be sent to an ordinary CPU slot instead of a GPU node by giving it an
+explicit zero, `--set-resources <rule>:request_gpus=0`: the job is still an HTCondor job with the
+rule's cpus and memory, but asks for no GPU. Meant for rules that only prefer a GPU, such as the
+classifier evaluations (`--device cuda cpu` falls back to the CPU): CPU slots are plentiful,
+while a GPU request can wait in the queue for hours.
 """
 import json
 import os
@@ -78,6 +84,30 @@ def n_gpus(resources):
             return int(m.group(2))
         return 1  # e.g. "mps:50" -> one GPU share
     return 0
+
+
+def explicit_gpus(resources):
+    """The GPU count a rule states itself (`request_gpus` or `gpus`), or None if it states none.
+
+    Zero is a statement too: "run this on a CPU slot". A `gres` is not looked at here: every
+    classifier rule carries one for the SLURM hosts, so it cannot express that choice.
+    """
+    for key in ("request_gpus", "gpus"):
+        if key in resources:
+            try:
+                return max(0, int(resources[key]))
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
+def job_gpus(resources):
+    """GPUs to request for a rule that is submitted to HTCondor: what the rule states (0 = a CPU
+    job), else what its `gres` implies, else one (it is in the list of GPU rules)."""
+    stated = explicit_gpus(resources)
+    if stated is not None:
+        return stated
+    return n_gpus(resources) or 1
 
 
 def condor_rules(config):
@@ -154,7 +184,7 @@ def main():
         print(f"local_job_{rule}_{jobid}")
         sys.exit(result.returncode)
 
-    gpus = n_gpus(resources) or 1
+    gpus = job_gpus(resources)
     os.makedirs(LOG_DIR, exist_ok=True)
     # Unique per submitting process: two Snakemake runs sharing the working directory can submit the
     # same rule/jobid at the same moment and would otherwise overwrite each other's submit file.
