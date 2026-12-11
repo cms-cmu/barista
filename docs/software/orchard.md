@@ -1,3 +1,8 @@
+---
+title: CMU ORCHARD
+description: Classifier training and evaluation on the CMU ORCHARD Google Cloud GPU cluster via bin/roast and software/orchard/.
+---
+
 # Classifier training on the CMU ORCHARD cluster
 
 ORCHARD is CMU's Google-cloud GPU cluster (Slurm; nodes are `a3-megagpu-8g`: 8 × H100 80 GB,
@@ -301,8 +306,7 @@ lost at the next purge. To take a model elsewhere:
 gcloud storage rsync --recursive gs://cmu-gpucloud-$USER/barista/runs/<label>/model ./<label>   # any machine, after gcloud auth login
 ```
 
-Evaluation (friend trees to EOS) is not set up on ORCHARD; copy the model to EOS and evaluate on
-the usual clusters.
+For standalone `submit.sh` runs without `bin/roast --eval-on orchard`, copy the model to EOS and evaluate on the usual clusters (or use `bin/roast new ... --eval-on orchard` / `remote_train.py --task evaluate` to run evaluations on ORCHARD).
 
 ## Monitoring and timing
 

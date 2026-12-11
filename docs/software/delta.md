@@ -1,3 +1,8 @@
+---
+title: NCSA Delta
+description: Classifier training and full-step execution on NCSA Delta via the EOS spool pull agent or Slurm Snakemake profile.
+---
+
 # Classifier training on NCSA Delta
 
 NCSA Delta (ACCESS) has 4×A100-40GB nodes (`gpuA100x4`, 100 nodes), and also A40, A100-80GB and H200
@@ -158,7 +163,7 @@ driven from cmslpc with `--train-on delta`:
   so larger inputs need more memory, and more memory means higher billing (see below).
 * **Queue waits: 0–1 s on a fresh account, then 3.4 h, 6.0 h and 7.3 h** for the next three starts,
   once ~1.5 GPU-h had been used. The fit took 20.6 h of wall-clock, of which 16.6 h was queue.
-  Ale's `bjsv` jobs, on an account with ~6 GPU-h used, waited > 47 h.
+  Another account's `bjsv` jobs, with ~6 GPU-h used, waited > 47 h.
 * Why: priority is dominated by fair-tree fairshare (weight 10000, QOS flag `NoDecay`). A few GPU-h of
   usage put an account below most of the thousands of pending jobs, and usage is never forgotten. Only
   age (≤ +1000) and backfill holes for short jobs are left.
@@ -212,7 +217,7 @@ falcon/ORCHARD.
 `quota` shows the usage. Each code state is about 0.5 GB. Prune old ones in
 `$DELTA_HOME/code` (and their spool `code/<key>`) now and then.
 
-## Ale's mode: whole steps on Delta (`roast new --delta`)
+## Whole steps on Delta (`roast new --delta`)
 
 `roast new --delta` moves phases C, D and BKG_C to Delta. A roast checkout there runs Snakemake in
 tmux on the login node, with `software/snakemake/profiles/delta`: GPU rules on the `-delta-gpu`

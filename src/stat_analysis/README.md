@@ -1,124 +1,92 @@
-# Statistical Analysis Combine Snakemake Workflow
+# `src/stat_analysis` — Statistical Analysis & CMS Combine Workflow
 
-This directory contains the central Snakemake workflow (`combine.smk`) and helper utilities for running statistical analysis (limits, significance, goodness-of-fit, and nuisance impacts) using the CMS CombinedLimit tool.
+Central Snakemake workflow ([`combine.smk`](combine.smk)), signal models, standalone plotters, and datacard utilities for CMS CombinedLimit (`CMSSW_14_1_0_pre4-combine_v10.6.0-harvester_v3.1.0`).
 
-## Execution Modes
+## Running `combine.smk`
 
-There are two primary ways to run this workflow:
-
-### 1. Direct Execution
-Run Snakemake directly on the `combine.smk` file by passing your custom configuration YAML file. This mode generates and runs the entire standard analysis DAG automatically.
+### Direct Execution
 
 ```bash
-./run_container snakemake \
-    --snakefile src/stat_analysis/combine.smk \
-    --configfile path/to/your_config.yml \
-    --cores 4
-```
-
-To preview the execution plan (dry-run):
-```bash
+# Dry-run
 ./run_container snakemake \
     --snakefile src/stat_analysis/combine.smk \
     --configfile path/to/your_config.yml \
     -n
+
+# Local execution
+./run_container snakemake \
+    --snakefile src/stat_analysis/combine.smk \
+    --configfile path/to/your_config.yml \
+    --cores 4
+
+# FNAL LPC with HTCondor submission
+snakemake \
+    --snakefile src/stat_analysis/combine.smk \
+    --configfile path/to/your_config.yml \
+    --profile software/snakemake/profiles/lpc_combine
 ```
 
-### 2. Modular Inclusion
-Import the module into your custom analysis pipeline's Snakefile. This allows you to selectively instantiate, customize, and chain the rules:
+### Modular Inclusion
 
 ```python
 module combine:
     snakefile: "src/stat_analysis/combine.smk"
     config: config
 
-# Example: Custom instantiation of the workspace rule
 use rule workspace from combine with:
     input: "path/to/datacard.txt"
     output: "path/to/workspace.root"
 ```
 
----
+### Key Configuration Parameters
 
-## Example Configuration File
+- `output_path` (default `"output/v4_systematics_test/HH4b/"`): base output directory
+- `stat_only` (default `False`): skip Goodness-of-Fit (`gof_*`) and nuisance Impacts (`impacts_*`) rules
+- `mass` (default `"125"`): Higgs mass hypothesis
+- `likelihood_scan_points`, `likelihood_scan_split_size`: 1D profile likelihood scan grid and chunking
+- `gof_algo` (default `"saturated"`), `num_toy_jobs`, `toys_per_job`: GoF toy configuration
+- `channels`: dict mapping channel names to `signallabel`, `othersignal`, `signal`, and `metadata`
 
-Save a file as `your_config.yml` (e.g. under `config/stats/`):
+### Rule Parallelization
 
-```yaml
-# Output directory base path
-output_path: "output/v4_systematics_test/HH4b/"
+- **Fit Diagnostics**: split into parallel `fit_diagnostics_bonly` and `fit_diagnostics_sb` rules.
+- **Impacts**: split into `impacts_initial_fit`, parallel `impacts_do_fits`, and local `impacts_collect` (plus `split_impacts`).
+- **Likelihood scans & GoF**: chunked via `likelihood_scan_chunk` and `gof_toys_chunk`.
 
-# Bypass impacts and GoF fits (run only limits/significance/scans)
-stat_only: false
+## Summary Scripts
 
-# Mass parameter passed to Combine commands
-mass: "125"
+- [`stat_summary.py`](stat_summary.py): generates HTML and optional Markdown (`--md`) summaries across channel subdirectories (`stat_dir -o summary.html`).
+- [`stat_summary_multi_rebin.py`](stat_summary_multi_rebin.py): aggregates summaries across rebin subdirectories (`-d master_dir -o summary.html --unblind`).
 
-# Likelihood scan settings
-likelihood_scan_points: 50
-likelihood_scan_split_size: 10
+## Physics Models (`models/`)
 
-# Goodness of Fit settings
-gof_algo: "saturated"
-num_toy_jobs: 10
-toys_per_job: 50
+- [`models/hh_model.py`](models/hh_model.py): HH signal parameterization model
+- [`models/hh_model_NNLOFix_13p6.py`](models/hh_model_NNLOFix_13p6.py): 13.6 TeV NNLO-corrected HH signal model
 
-# Channel definitions mapping signals
-channels:
-  HH4b:
-    signallabel: "ggHH_kl_1_kt_1_13p0TeV_hbbhbb"
-    othersignal: "ggHH_kl_0_kt_1_13p0TeV_hbbhbb ggHH_kl_2p45_kt_1_13p0TeV_hbbhbb ggHH_kl_5_kt_1_13p0TeV_hbbhbb"
-    signal: "GluGluToHHTo4B_cHHH1"
-```
+## Standalone Plotters (`plots/`)
 
----
+Run inside the Combine container (`./run_container combine python ...`):
 
-## Configuration Settings Summary
+- [`plots/plot_impacts.py`](plots/plot_impacts.py): nuisance impacts and pulls with tight page PNG export
+- [`plots/plot_scan.py`](plots/plot_scan.py): 1D profile likelihood scans (`--obs`, `--exp`, `--others`, `-o`)
+- [`plots/plot_scan_2d.py`](plots/plot_scan_2d.py): 2D likelihood contour scans (`--poi1`, `--poi2`, `-i`, `-o`)
+- [`plots/plot_limits.py`](plots/plot_limits.py): Brazil-band upper limits from Combine JSON
+- [`plots/plot_limit_points.py`](plots/plot_limit_points.py): limit comparison points across channels/eras
+- [`plots/plot_gof.py`](plots/plot_gof.py): GoF toy distribution and empirical $p$-value
+- [`plots/plot_s_over_b.py`](plots/plot_s_over_b.py): post-fit $S/\sqrt{B}$ (or $S/B$) summary
+- [`plots/plot_correlation.py`](plots/plot_correlation.py): post-fit nuisance correlation matrix heatmap
+- [`plots/make_postfit_plot.py`](plots/make_postfit_plot.py): pre-fit / post-fit distribution plotter
 
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `stat_only` | `bool` | `False` | When `True`, automatically bypasses time-consuming Goodness-of-Fit (GoF) and Systematic Impacts fits. |
-| `output_path` | `str` | `output/v4_systematics_test/HH4b/` | Base directory path where limits, scans, and fits will be output. |
-| `channels` | `dict` | `{}` | A dictionary defining signals and channels. |
+## Datacard Tools (`tools/`)
 
----
-
-## Rule Parallelization Details
-
-To optimize CPU utilization, the fits have been parallelized to run concurrently across HTCondor slots:
-- **Fit Diagnostics** is split into parallel B-only (`fit_diagnostics_bonly`) and S+B (`fit_diagnostics_sb`) fit rules.
-- **Impacts** is split into `impacts_initial_fit` (initial fit), `impacts_do_fits` (systematic fits run in parallel on HTCondor), and `impacts_collect` (a localrule that merges fits and plots the final PDF).
-
----
-
-## Standalone Plotters & Analysis Tools
-
-All plotting routines and datacard inspection utilities run standalone within the Combine container with zero external dependencies on `law`:
-
-### Publication Plotters (`src/stat_analysis/plots/`)
-- `plot_impacts.py`: Nuisance impacts and pulls with tight zero-margin PNG rendering.
-- `plot_scan.py`: 1D profile likelihood scans with cubic spline interpolation and $1\sigma, 2\sigma, 3\sigma, 5\sigma$ crossing intervals.
-- `plot_scan_2d.py`: 2D likelihood contour scans ($68\%$ and $95\%$ CL contours, SM and best-fit markers).
-- `plot_limits.py`: Brazil band upper limit plots directly from Combine limit JSON.
-- `plot_limit_points.py`: Summary limit comparison points across channels, eras, or categories.
-- `plot_gof.py`: Goodness-of-fit toy distributions with empirical $p$-value calculation.
-- `plot_s_over_b.py`: Aggregated post-fit $S/\sqrt{B}$ (or $S/B$) summary distribution.
-- `plot_correlation.py`: Post-fit nuisance correlation matrix heatmap.
-
-### Datacard Manipulation Tools (`src/stat_analysis/tools/`)
-- `prettify_datacard.py`: Aligns datacards into clean, human-readable columnar format.
-- `yield_table.py`: Generates Markdown, ASCII, or LaTeX yield tables from datacards and shapes.
-- `bundle_datacard.py`: Copies a datacard and its referenced ROOT shapes into a self-contained folder.
-- `remove_empty_processes.py`: Prunes empty/negligible processes from datacards to stabilize fits.
-- `rename_parameters.py`: Renames nuisance parameters across datacard text and shape files.
-- `extract_fit_result.py`: Dumps fit values, errors, and covariance/correlation matrices to JSON.
-- `web/view_cov_json.html`: Interactive browser viewer for post-fit correlation matrices.
-- `web/view_datacard.html`: Interactive browser viewer for exploring datacards.
-
----
+- [`tools/prettify_datacard.py`](tools/prettify_datacard.py): align datacard columns
+- [`tools/yield_table.py`](tools/yield_table.py): generate Markdown, grid, or LaTeX yield tables
+- [`tools/bundle_datacard.py`](tools/bundle_datacard.py): copy a datacard and its ROOT shapes into a self-contained directory
+- [`tools/remove_empty_processes.py`](tools/remove_empty_processes.py): prune zero/negligible processes
+- [`tools/rename_parameters.py`](tools/rename_parameters.py): rename nuisance parameters in datacards and shape files
+- [`tools/extract_fit_result.py`](tools/extract_fit_result.py): export `RooFitResult` / `RooWorkspace` values and covariance to JSON
+- [`tools/web/view_datacard.html`](tools/web/view_datacard.html) and [`tools/web/view_cov_json.html`](tools/web/view_cov_json.html): interactive browser viewers
 
 ## Rule Graph
-
-Below is the dependency graph of the workflow rules:
 
 ![Rule Graph](rulegraph.png)
