@@ -1,8 +1,14 @@
 # Snakemake profile for classifier training/evaluation on CERN lxplus.
-# GPU rules (train, evaluate*, or any rule with a gres/gpus resource) are submitted to HTCondor GPU
-# nodes by software/snakemake/scripts/lxplus_condor_submit.py; all other rules run locally on the
-# login node. The condor job runs the Snakemake jobscript (pixi python on AFS, MY.SendCredential),
-# which starts the rule container itself with the apptainer args below (--nv for CUDA).
+# The classifier rules (train, evaluate*, or any rule with a gres/gpus resource) are submitted to
+# HTCondor by software/snakemake/scripts/lxplus_condor_submit.py; all other rules run locally on
+# the login node. The condor job runs the Snakemake jobscript (pixi python on AFS,
+# MY.SendCredential), which starts the rule container itself with the apptainer args below
+# (--nv for CUDA; harmless on a node without a GPU).
+#
+# Trainings go to GPU nodes. Evaluations go to ordinary CPU slots (request_gpus: 0 below): they run
+# with `--device cuda cpu` and a per-era FvT evaluation takes about 7 minutes and 6 GB on 8 cores,
+# while a GPU request can wait in the queue for hours (2026-12-11: 20 s against 6 h). To put an
+# evaluation back on a GPU: --set-resources evaluate_split:request_gpus=1
 # Auto-selected by run_container for src/classifier/workflow/Snakefile and the Phase C/D/E.4
 # training workflows; pass --profile explicitly to override.
 executor: cluster-generic
@@ -26,4 +32,12 @@ set-threads:
 set-resources:
   train:
     mem_mb: 16000
+  # CPU slots for the evaluations (see the header); cpus and memory still come from the workflow
+  # (eval_threads, eval_mem / eval_split_mem)
+  evaluate:
+    request_gpus: 0
+  evaluate_split:
+    request_gpus: 0
+  evaluate_combine:
+    request_gpus: 0
 

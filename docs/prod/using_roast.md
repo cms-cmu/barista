@@ -157,8 +157,9 @@ Passing `--nautilus` to `bin/roast new` maps the GPU phases (`C`, `D`, `BKG_C`) 
 ### Running everything on CERN lxplus
 
 A roast can run entirely on lxplus, with no account at LPC or CMU: the processor phases use
-CERN HTCondor through `dask_lxplus`, and the GPU rules of the classifier phases (C, D) are
-submitted as HTCondor GPU jobs. `run_container` picks the `lxplus` or `lxplus_gpu` Snakemake
+CERN HTCondor through `dask_lxplus`, and the classifier rules of phases C and D are submitted as
+HTCondor jobs: the trainings on GPU nodes, the evaluations on ordinary CPU slots (they take
+minutes there, and CPU slots do not have the hours-long GPU queue). `run_container` picks the `lxplus` or `lxplus_gpu` Snakemake
 profile per Snakefile, so nothing in the workflow config changes.
 
 ```bash
@@ -211,7 +212,8 @@ What roast does differently there, and why:
   shared node it can be taken by someone else's scheduler. `checkout` tests the node with a probe
   job (1-3 minutes) and moves the roast to another node of the pool if needed;
   `--no-port-check` skips the test.
-* **`status` shows only this roast's jobs**: the dask workers of its scheduler and its GPU jobs.
+* **`status` shows only this roast's jobs**: the dask workers of its scheduler and the jobs of its
+  classifier rules ("rule jobs").
   Other jobs you have in the CERN queue are not listed.
 * **pixi environments.** With pixi's `detached-environments` (useful on AFS) each checkout gets its
   own Snakemake environment, over a GB, outside the roast directory. `clean` and `rm` remove it

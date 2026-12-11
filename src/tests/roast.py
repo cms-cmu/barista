@@ -2494,7 +2494,7 @@ class TestLxplusQueue(unittest.TestCase):
         groups = [{"sched": "gpu", "state": "2", "n": "1"}, {"sched": "gpu", "state": "2", "n": "1"},
                   {"sched": "gpu", "state": "1", "n": "3"}]
         row = roast._condor_row(groups)
-        self.assertIn("5 GPU jobs", row)
+        self.assertIn("5 rule jobs", row)
         self.assertIn("2 running", row)
         self.assertIn("3 idle", row)
         self.assertNotIn("workers", row)
@@ -2505,7 +2505,7 @@ class TestLxplusQueue(unittest.TestCase):
     def test_status_output_is_parsed(self):
         st = roast._parse_status("STEP|C|running|tmux=1||last line\nCONDOR|C|gpu|2|1\nCONDOR|C|gpu|1|2\n")
         self.assertEqual(len(st["condor"]["C"]), 2)
-        self.assertIn("3 GPU jobs", roast._condor_row(st["condor"]["C"]))
+        self.assertIn("3 rule jobs", roast._condor_row(st["condor"]["C"]))
 
 
 class TestLxplusInit(unittest.TestCase):

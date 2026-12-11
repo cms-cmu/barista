@@ -106,7 +106,9 @@ The `run_container` script automatically detects and configures for different co
   image (`software/condor/submit_classifier_lxplus.sh`; knobs `CONDOR_JOB_FLAVOUR`, `CONDOR_REQUEST_GPUS`,
   `CONDOR_REQUEST_CPUS`, `CONDOR_REQUEST_MEMORY`, `CONDOR_GOOD_GPUS`, `CONDOR_INTERACTIVE`, `CONDOR_DRY_RUN`,
   `CONDOR_LOG_DIR`). Snakemake training workflows are auto-dispatched to the `lxplus_gpu` profile, which sends
-  GPU rules to HTCondor through `software/snakemake/scripts/lxplus_condor_submit.py` and runs the rest locally.
+  the classifier rules to HTCondor through `software/snakemake/scripts/lxplus_condor_submit.py` and runs the rest
+  locally. Trainings ask for a GPU; evaluations (`evaluate`, `evaluate_split`, `evaluate_combine`) go to ordinary CPU
+  slots by default (`request_gpus: 0` in the profile; `--set-resources <rule>:request_gpus=1` puts one back on a GPU).
   Two CERN constraints: the job directory (`CONDOR_LOG_DIR`) must stay on AFS, since the standard schedds refuse
   `/eos` paths for the executable and the log files; and the schedd raises `RequestCpus` to `RequestMemory / 3 GB`,
   so a 1-GPU job should ask for at most 48 GB (16 cores, one A100 machine); 64 GB becomes 22 cores and only
