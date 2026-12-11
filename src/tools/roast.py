@@ -26,6 +26,9 @@ Typical session (from the barista root on your laptop):
     roast publish  <id>                          # CERNBox + docs/prod/<id>.md + index
     roast ls
 
+CERN lxplus: `roast init --lxplus-user <you> --eos-path /eos/cms/store/...` and `roast new --lxplus`
+put every phase on lxplus (HTCondor for the processors, HTCondor GPU jobs for the trainings).
+
 Ids look like <label>_<YYYYMMDD>_<barista7>-<coffea4bees7>; any unique prefix works.
 
 Stdlib only.  Manifests live in roasts/<id>/roast.json (commit them).
@@ -64,7 +67,22 @@ TMUX_SESSION = "roast"
 # handshake to cmslpc costs 2 to 4 seconds against 0.25 for a multiplexed one, so on a `clean
 # --all` the handshakes were most of the wall clock.  ControlPath must stay under 104 bytes, so
 # it uses %C, a fixed-length hash of the connection parameters.
-SSH_CONTROL_DIR = Path("~/.ssh").expanduser()
+def _ssh_control_dir() -> Path:
+    """Where the multiplexing sockets go: ~/.ssh, unless the home directory is on AFS.
+
+    AFS has no unix sockets ("unix_listener: cannot bind to path ...: Operation not permitted"),
+    so with roast run from lxplus itself every ssh would fail outright. Use the per-user runtime
+    directory there (node-local tmpfs), or /tmp/<user>.
+    """
+    home_ssh = Path("~/.ssh").expanduser()
+    if not str(home_ssh.resolve() if home_ssh.exists() else home_ssh).startswith("/afs/"):
+        return home_ssh
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    base = Path(runtime) if runtime and os.access(runtime, os.W_OK) else Path(tempfile.gettempdir()) / getpass.getuser()
+    return base / "roast-ssh"
+
+
+SSH_CONTROL_DIR = _ssh_control_dir()
 
 
 def ssh_opts(target: str = "") -> list[str]:
@@ -73,10 +91,20 @@ def ssh_opts(target: str = "") -> list[str]:
     Hosts like Bridges-2 use persistent 2FA master sockets managed by ssh-guardian
     or ~/.ssh/config. Overriding ControlPath breaks their existing authentication.
     For standard hosts (cmslpc, falcon), multiplexing into ~/.ssh/roast-cm-%C is enabled.
+
+    CERN hosts (lxplus) authenticate with Kerberos, and the ticket has to be delegated: the roast
+    lives on AFS, which a login without a forwarded ticket (hence without an AFS token) cannot
+    read. The delegated ticket is also what keeps a running roast's credentials fresh (see
+    _lxplus_refresh_script).
     """
     opts = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "LogLevel=ERROR"]
     if target and ("bridges2" in target or "psc.edu" in target or "delta" in target or "ncsa.illinois.edu" in target):
         return opts
+    if target and target.split("@")[-1].endswith("cern.ch"):
+        # accept-new: a roast is pinned to whichever lxplusNNN the alias handed out, a node this
+        # machine has usually never talked to, and BatchMode cannot answer the host key question
+        opts += ["-o", "GSSAPIAuthentication=yes", "-o", "GSSAPIDelegateCredentials=yes",
+                 "-o", "StrictHostKeyChecking=accept-new"]
     return [*opts, "-o", "HostName=%h", "-o", "ControlMaster=auto", "-o", f"ControlPath={SSH_CONTROL_DIR}/roast-cm-%C",
             "-o", "ControlPersist=60"]
 
@@ -270,6 +298,21 @@ DEFAULT_CONFIG = {
             "prod_root": "~/work/prod",
             "reference": "~/work/barista",
             "cores": 4,
+        },
+        "lxplus": {
+            # the lxplus.cern.ch alias is round-robin: each roast remembers the node it landed on
+            "ssh": "<user>@lxplus.cern.ch",
+            "prod_root": "/afs/cern.ch/work/<x>/<user>/{analysis}/prod",
+            "reference": "/afs/cern.ch/work/<x>/<user>/barista",
+            "cores": 8,
+            # exported by every step's launcher. AFS home quota: keep the snakemake and pixi caches
+            # off $HOME. BARISTA_LXPLUS_SITE: the interim dask_lxplus of `run_container lxplus-setup`
+            # (made once in the reference tree; a fresh roast checkout has no .lxplus_site of its own).
+            "env": {
+                "XDG_CACHE_HOME": "/tmp/$USER/xdg_cache",
+                "PIXI_CACHE_DIR": "/tmp/$USER/pixi_cache",
+                "BARISTA_LXPLUS_SITE": "/afs/cern.ch/work/<x>/<user>/barista/.lxplus_site",
+            },
         },
         "bridges2": {
             "ssh": "<user>@bridges2.psc.edu",
@@ -624,6 +667,52 @@ def load_config() -> dict:
 
 
 K8S_HOSTS = ("nautilus", "gcp")
+# Login pools behind a round-robin alias, with a shared filesystem and a central HTCondor: only
+# the driver and its tmux window are node-bound, so a roast records the node it landed on.
+GATEWAY_HOSTS = ("cmslpc", "lxplus")
+# Hosts whose batch system is HTCondor (status shows the queue of the dask workers)
+CONDOR_HOSTS = ("cmslpc", "lxplus")
+# Hosts that can do the bookkeeping for a roast (EOS listings and deletions, grid proxy), in order
+# of preference. cmslpc first: that is where it has always been done.
+SERVICE_HOSTS = ("cmslpc", "lxplus")
+# tmux server (socket name) the roast sessions of a host live in; default: the user's own server.
+# lxplus kills everything in a login session when it ends (KillUserProcesses), the user's tmux
+# server included, so roast keeps its own server there, started outside the login session.
+TMUX_SOCKETS = {"lxplus": "roast"}
+
+
+def _tmux(host: str = "") -> str:
+    """The tmux command for the roast sessions on `host`."""
+    sock = TMUX_SOCKETS.get(host)
+    return f"tmux -L {sock}" if sock else "tmux"
+
+
+def _host_is_set(cfg: dict, host: str) -> bool:
+    """True if `host` is in the roast config with a real ssh target (not the <user> template)."""
+    hc = (cfg.get("hosts") or {}).get(host) or {}
+    return bool(hc.get("ssh")) and "<" not in hc["ssh"]
+
+
+def _host_is_template(hc: dict) -> bool:
+    """True for a host entry `roast init` wrote but nobody filled in (still <user>): a setup that
+    only uses lxplus keeps the cmslpc and falcon templates, and must not try to reach them."""
+    return any("<" in str(hc.get(k, "")) for k in ("ssh", "user"))
+
+
+def service_host(cfg: dict, r: dict | None = None) -> str:
+    """The host that answers for a roast's EOS areas and grid proxy.
+
+    A host the roast is checked out on if there is one (its proxy/x509_proxy is the credential),
+    else the first one configured. cmslpc is the fallback, as it was before lxplus existed.
+    """
+    checked_out = (r or {}).get("hosts") or {}
+    for host in SERVICE_HOSTS:
+        if host in checked_out:
+            return host
+    for host in SERVICE_HOSTS:
+        if _host_is_set(cfg, host):
+            return host
+    return SERVICE_HOSTS[0]
 
 
 def host_cfg(cfg: dict, host: str) -> dict:
@@ -669,7 +758,8 @@ def host_cfg(cfg: dict, host: str) -> dict:
     try:
         return cfg["hosts"][host]
     except KeyError:
-        die(f"host '{host}' not in {CONFIG_PATH}")
+        hint = f"; add it with `{TOOL} init --lxplus-user <you> --force` or by hand" if host == "lxplus" else ""
+        die(f"host '{host}' not in {CONFIG_PATH}{hint}")
 
 
 def k8s_cmd(*args, context: str = "") -> list[str]:
@@ -815,15 +905,39 @@ def _norm_url(url: str) -> str:
     return re.sub(r"(?<!:)/{2,}", "/", url.split("@@", 1)[0]).rstrip("/")
 
 
+def eos_area(cfg: dict, analysis: str) -> str:
+    """The configured EOS area (eos.path) of an analysis, as an absolute path without a trailing
+    slash; "" if it is unset or still a template.
+
+    One place for the substitution: `roast init` writes the path with an {analysis} placeholder,
+    and the workflow ({eos_prod}), the archive, an upstream's namespace and `rm` must all mean
+    the same directory. (Used raw, archive and rm addressed a directory literally named
+    "{analysis}_prod".)
+    """
+    eos = cfg.get("eos") or {}
+    path = eos.get("path") or ""
+    if not path or "<" in path:
+        return ""
+    path = "/" + path.strip("/")
+    if "{analysis}" in path:
+        path = path.replace("{analysis}", analysis)
+    elif analysis == "ttHbb" and "HH4b" in path:
+        path = path.replace("HH4b", "ttHbb")
+    elif analysis == "HH4b_lowpt" and "HH4b_prod" in path:
+        path = path.replace("HH4b_prod", "HH4b_lowpt_prod")
+    return path
+
+
 def _roast_eos(cfg: dict, up: dict) -> str:
     """Where a roast's products live on EOS: its archive once archived, else the per-roast
     namespace (eos.path/<id>) that its jobs write into while it runs."""
     if up.get("archive", {}).get("eos"):
         return up["archive"]["eos"]
     eos = cfg.get("eos") or {}
-    if not eos.get("path") or "<" in eos["path"]:
+    area = eos_area(cfg, up.get("analysis") or detect_analysis(up))
+    if not area:
         die(f"upstream roast {up['id']} is not archived and eos.path is unset in {CONFIG_PATH}")
-    return f"{eos.get('url', 'root://cmseos.fnal.gov')}/{eos['path'].rstrip('/')}/{up['id']}"
+    return f"{eos.get('url', 'root://cmseos.fnal.gov')}/{area}/{up['id']}"
 
 
 # {roast:<id>} -> that roast's EOS area; {roast:<id>:<key>} -> a value from its captured config
@@ -1105,6 +1219,27 @@ def cmd_init(args) -> None:
         if args.delta_project:
             # exported as DELTA_PROJECT for run_container (accounts, binds, rendered snakemake profile)
             cfg["hosts"]["delta"]["project"] = proj
+    if getattr(args, "lxplus_user", None):
+        u = args.lxplus_user
+        work = (getattr(args, "lxplus_work", None) or f"/afs/cern.ch/work/{u[0]}/{u}").rstrip("/")
+        # the reference tree is an existing barista clone on AFS/EOS (cloned from, and the home of
+        # the interim dask_lxplus); by default the tree roast is run from, if lxplus can see it
+        here = str(ROOT)
+        ref = (getattr(args, "lxplus_reference", None)
+               or (here if here.startswith(("/afs/", "/eos/")) else f"{work}/barista")).rstrip("/")
+        hc = cfg["hosts"]["lxplus"]
+        hc["ssh"] = f"{u}@{getattr(args, 'lxplus_node', None) or 'lxplus'}.cern.ch"
+        hc["prod_root"] = f"{work}/{{analysis}}/prod"
+        hc["reference"] = ref
+        hc["env"]["BARISTA_LXPLUS_SITE"] = (getattr(args, "lxplus_site", None) or f"{ref}/.lxplus_site").rstrip("/")
+    if getattr(args, "eos_url", None):
+        cfg["eos"]["url"] = args.eos_url.rstrip("/")
+    elif getattr(args, "lxplus_user", None) and not args.cmslpc_user:
+        cfg["eos"]["url"] = "root://eoscms.cern.ch"      # an lxplus-only setup archives to CERN EOS
+    if getattr(args, "eos_path", None):
+        cfg["eos"]["path"] = args.eos_path.rstrip("/")
+    elif getattr(args, "lxplus_user", None) and not args.cmslpc_user:
+        cfg["eos"]["path"] = "/eos/cms/store/group/<group area>/<user>/{analysis}_prod"
     if args.cern_user:
         u = args.cern_user
         cfg["cernbox"]["eos_path"] = f"/eos/user/{u[0]}/{u}/www/{{analysis}}/prod"
@@ -1129,10 +1264,11 @@ def cmd_init(args) -> None:
         f.write("\n")
     info(f"wrote {CONFIG_PATH}")
     for key, val in (("cmslpc ssh", cfg["hosts"]["cmslpc"]["ssh"]), ("falcon ssh", cfg["hosts"]["falcon"]["ssh"]),
-                     ("EOS archive", cfg["eos"]["path"]), ("CERNBox", cfg["cernbox"]["url"])):
+                     ("lxplus ssh", cfg["hosts"]["lxplus"]["ssh"]),
+                     ("EOS archive", f'{cfg["eos"]["url"]}/{cfg["eos"]["path"]}'), ("CERNBox", cfg["cernbox"]["url"])):
         info(f"  {key:12s} {val}")
     if any("<" in json.dumps(cfg[k]) for k in ("hosts", "cernbox", "eos")):
-        info("  placeholders in <angle brackets> still need editing")
+        info("  placeholders in <angle brackets> still need editing (hosts you do not use can stay as they are)")
 
 
 def detect_analysis(r: dict | None = None, config_path: Path | str | None = None, label: str | None = None) -> str:
@@ -1247,16 +1383,10 @@ def user_paths(cfg: dict, r: dict | None = None, analysis: str | None = None) ->
     out = {}
     ana = analysis or (r.get("analysis") if r else None) or detect_analysis(r)
     eos = cfg.get("eos") or {}
-    if eos.get("path") and "<" not in eos["path"]:
+    area = eos_area(cfg, ana)
+    if area:
         host = eos.get("url", "root://cmseos.fnal.gov").rstrip("/")
-        eos_path = eos["path"].strip("/")
-        if "{analysis}" in eos_path:
-            eos_path = eos_path.replace("{analysis}", ana)
-        elif ana == "ttHbb" and "HH4b" in eos_path:
-            eos_path = eos_path.replace("HH4b", "ttHbb")
-        elif ana == "HH4b_lowpt" and "HH4b_prod" in eos_path:
-            eos_path = eos_path.replace("HH4b_prod", "HH4b_lowpt_prod")
-        out["eos_prod"] = f"{host}//{eos_path}"
+        out["eos_prod"] = f"{host}/{area}"
     web, _ = cernbox_paths(cfg, r, ana)
     if web and "<" not in web:
         out["web_prod"] = f"root://eosuser.cern.ch//{web.strip('/')}"
@@ -1332,8 +1462,35 @@ def cmd_validate(args) -> None:
         sys.exit(1)
 
 
+def _phase_host(args, ph: str, host: str) -> str:
+    """Where a phase runs: its host in the workflow registry, unless a `roast new` flag moves it."""
+    if getattr(args, "lxplus", False) and host in ("cmslpc", "falcon"):
+        # CERN lxplus runs the whole chain: processors on HTCondor through dask_lxplus, and the
+        # GPU rules of the classifier phases as HTCondor GPU jobs (run_container picks the
+        # lxplus / lxplus_gpu snakemake profile per Snakefile)
+        host = "lxplus"
+    elif getattr(args, "delta", False) and host == "falcon":
+        host = "delta"
+    elif getattr(args, "bridges2", False) and host == "falcon":
+        host = "bridges2"
+    elif getattr(args, "nautilus", False) and host == "falcon":
+        host = "nautilus"
+    elif getattr(args, "gcp", False) and host == "falcon":
+        host = "gcp"
+    elif getattr(args, "cmslpc", False) and host == "falcon":
+        if ph in CMSLPC_GPU_PHASES_REFUSED:
+            die(f"--cmslpc: phase {ph} has GPU rules besides train/evaluate ({CMSLPC_GPU_PHASES_REFUSED[ph]}); "
+                f"leave it on falcon (give --step falcon:<snakefile> for it, or drop --cmslpc)")
+        host = "cmslpc"
+    return host
+
+
 def cmd_new(args) -> None:
     cfg = load_config()
+    if getattr(args, "lxplus", False):
+        clash = [f for f in ("cmslpc", "bridges2", "delta", "nautilus", "gcp") if getattr(args, f, False)]
+        if clash:
+            die(f"--lxplus puts every phase on lxplus; it cannot be combined with --{clash[0]}")
     if getattr(args, "cmslpc", False):
         # no GPU on cmslpc: the C/D trainings and evaluations go to ORCHARD
         args.train_on = args.train_on or "orchard"
@@ -1400,19 +1557,7 @@ def cmd_new(args) -> None:
         if ph not in wf_phases:
             die(f"unknown phase '{ph}'; known: {','.join(sorted(wf_phases))}")
         host, smk = wf_phases[ph]
-        if getattr(args, "delta", False) and host == "falcon":
-            host = "delta"
-        elif getattr(args, "bridges2", False) and host == "falcon":
-            host = "bridges2"
-        elif getattr(args, "nautilus", False) and host == "falcon":
-            host = "nautilus"
-        elif getattr(args, "gcp", False) and host == "falcon":
-            host = "gcp"
-        elif getattr(args, "cmslpc", False) and host == "falcon":
-            if ph in CMSLPC_GPU_PHASES_REFUSED:
-                die(f"--cmslpc: phase {ph} has GPU rules besides train/evaluate ({CMSLPC_GPU_PHASES_REFUSED[ph]}); "
-                    f"leave it on falcon (give --step falcon:<snakefile> for it, or drop --cmslpc)")
-            host = "cmslpc"
+        host = _phase_host(args, ph, host)
         steps.append({"name": ph, "host": host, "snakefile": smk, "targets": "", "extra": ""})
     for spec in args.step or []:
         # host:snakefile[:targets]
@@ -1768,6 +1913,143 @@ def _sync_nautilus_code(cfg: dict, r: dict, ckpt: str, host: str = "nautilus") -
     info(f"[{host}] synced code to {ckpt}")
 
 
+def _git_ssh_args(target: str) -> list[str]:
+    """`git -c core.sshCommand=...` arguments so that a push to a CERN host uses the same ssh options
+    as roast's own connections (Kerberos with a delegated ticket, host key of a node never seen
+    before); nothing for the other hosts, which keep the user's ssh configuration."""
+    if not target.split("@")[-1].endswith("cern.ch"):
+        return []
+    return ["-c", "core.sshCommand=" + " ".join(["ssh", *map(shlex.quote, ssh_opts(target))])]
+
+
+def _lxplus_port_script(ckpt: str, port: int = 8786) -> str:
+    """Bash that reports whether a roast can run its dask scheduler on this lxplus node, as
+    `PORT|<node>|<open|blocked|taken|own|unknown>`.
+
+    The shared dask scheduler of a roast listens on the node the roast is pinned to, on the one
+    port CERN opens to the batch networks. Two things go wrong per node: some nodes block the
+    port for the batch networks anyway (the workers time out and every processor step stalls),
+    and on a shared login node the port may already be held by somebody else's scheduler.
+    `run_container lxplus-check` asks from a batch job (1-3 min) and caches open/blocked per node
+    in /tmp; a port in use is not cached, it changes. `own`: in use by a dask daemon of this user,
+    which a roast would join.
+    """
+    return textwrap.dedent(f"""\
+        cd {rq(ckpt)} || exit 97
+        NODE=$(hostname -s)
+        F="/tmp/$USER/lxplus_portcheck_${{NODE}}_{int(port)}"
+        if [ "$(cat "$F" 2>/dev/null)" != "blocked" ]; then
+            OUT=$(./run_container lxplus-check {int(port)} 2>&1 || true)
+            if printf '%s' "$OUT" | grep -q "already in use"; then
+                if pgrep -u "$USER" -f "start-cluster-daemon" >/dev/null 2>&1; then echo "PORT|$NODE|own"; else echo "PORT|$NODE|taken"; fi
+                exit 0
+            fi
+        fi
+        echo "PORT|$NODE|$(cat "$F" 2>/dev/null || echo unknown)"
+    """)
+
+
+def _lxplus_port_verdict(target: str, ckpt: str) -> tuple[str, str]:
+    """(node, verdict) of _lxplus_port_script on `target`."""
+    res = ssh_run(target, _lxplus_port_script(ckpt), check=False)
+    state = next((l.split("|") for l in res.stdout.splitlines() if l.startswith("PORT|")), None)
+    if not state or len(state) < 3:
+        return target.split("@")[-1].split(".")[0], "unknown"
+    return state[1], state[2].strip()
+
+
+def _gateway_nodes(gateway: str) -> list[str]:
+    """Names of the nodes behind a round-robin login alias, in random order.
+
+    From the DNS: the alias (lxplus.cern.ch) resolves to a set of nodes at a time. Asking the
+    alias over ssh instead keeps answering with one node, because the resolver caches its pick.
+    Each address is turned back into a name: Kerberos needs the host name, not the address.
+    """
+    import random
+    alias = gateway.split("@")[-1]
+    try:
+        ips = sorted({ai[4][0] for ai in socket.getaddrinfo(alias, 22, socket.AF_INET, socket.SOCK_STREAM)})
+    except OSError:
+        return []
+    names = []
+    for ip in ips:
+        try:
+            names.append(socket.gethostbyaddr(ip)[0])
+        except OSError:
+            continue
+    random.shuffle(names)
+    return names
+
+
+LXPLUS_PORT_PROBLEMS = {
+    "blocked": "blocks the dask scheduler port for HTCondor workers",
+    "taken": "has the dask scheduler port in use by another user's process",
+}
+
+
+def _lxplus_usable_node(gateway: str, target: str, ckpt: str, tries: int = 6) -> str:
+    """The ssh target of an lxplus node this roast can be pinned to: `target` (the node the
+    checkout landed on) if a dask scheduler works there, else another node from the gateway.
+
+    The roast area is on a shared filesystem, so moving to another node costs nothing: only the
+    driver and its tmux window are node-bound. A configured single node (no gateway to ask) that
+    does not work is an error.
+    """
+    info(f"[lxplus] checking that a dask scheduler on {target.split('@')[-1]} is reachable from HTCondor "
+         f"(a probe job, 1-3 min)")
+    user = target.split("@", 1)[0] if "@" in target else ""
+    seen = set()
+    for attempt in range(tries):
+        node, verdict = _lxplus_port_verdict(target, ckpt)
+        seen.add(target.split("@")[-1].split(".")[0])
+        if verdict not in LXPLUS_PORT_PROBLEMS:
+            if verdict == "open":
+                info(f"[lxplus] dask scheduler port reachable on {node}")
+            elif verdict == "own":
+                info(f"[lxplus] a dask scheduler of yours is already running on {node}: this roast will use it")
+            else:
+                info(f"[lxplus] could not verify the dask scheduler port on {node} (no answer from the probe "
+                     f"job); `./run_container lxplus-check` there tells")
+            return target
+        info(f"[lxplus] {node} {LXPLUS_PORT_PROBLEMS[verdict]}")
+        # another node of the pool, not yet tried
+        others = [n for n in _gateway_nodes(gateway) if n.split(".")[0] not in seen]
+        target = (f"{user}@{others[0]}" if user else others[0]) if others else ""
+        if not target:
+            break
+        info(f"[lxplus] trying {target.split('@')[-1]}")
+    die(f"no usable lxplus node found for this roast ({', '.join(sorted(seen))} cannot host its dask scheduler). "
+        f"Pin one that works: set \"ssh\": \"<user>@<lxplusNNN>.cern.ch\" for lxplus in {CONFIG_PATH} "
+        f"(`./run_container lxplus-check` on a node tells), then run `{TOOL} checkout` again; "
+        f"--no-port-check skips this test")
+
+
+def _leave_node_script(r: dict, host: str) -> str:
+    """Bash for the node a roast is being moved away from: exit 3 if one of its drivers is still
+    alive there (the roast must not move under a running step: the double-submit guard looks at
+    one node), otherwise close the roast's tmux session there."""
+    tmux = _tmux(host)
+    session = _tmux_session(r)
+    return textwrap.dedent(f"""\
+        if pgrep -u "$USER" -f {shlex.quote(f"snakemake.*roasts/{r['id']}/config.yml")} >/dev/null 2>&1; then
+            echo "a snakemake driver of this roast is still running on $(hostname)" >&2
+            exit 3
+        fi
+        {tmux} kill-session -t {shlex.quote(session)} 2>/dev/null || true
+    """)
+
+
+def _leave_node(r: dict, host: str, old: str, new: str) -> None:
+    """Re-pin a roast from node `old` to node `new` (a later checkout landed elsewhere)."""
+    res = ssh_run(old, _leave_node_script(r, host), check=False)
+    if res.returncode == 3:
+        die(f"this roast has a step running on {old.split('@')[-1]}: it stays pinned there. "
+            f"Wait for the step (or stop it: `{TOOL} attach {r['id']}`) before checking out again")
+    # 255: the old node is gone, and with it anything that ran there
+    info(f"[{host}] moving this roast from {old.split('@')[-1]} to {new.split('@')[-1]}")
+    log_event(r, "repin", host=host, node=new.split("@")[-1])
+
+
 def cmd_checkout(args) -> None:
     cfg = load_config()
     r = load_roast(args.id)
@@ -1783,7 +2065,7 @@ def cmd_checkout(args) -> None:
         res = ssh_run(target, _checkout_script(hc, r, ckpt))
         node = next((l[5:].strip() for l in res.stdout.splitlines() if l.startswith("NODE|")), "")
         print("\n".join(l for l in res.stdout.splitlines() if not l.startswith("NODE|")).strip())
-        if host == "cmslpc" and node and "@" in target:
+        if host in GATEWAY_HOSTS and node and "@" in target:
             user = target.split("@", 1)[0]
             if f"{user}@{node}" != target:
                 info(f"[{host}] the gateway placed this roast on {node}")
@@ -1791,11 +2073,17 @@ def cmd_checkout(args) -> None:
         # Ship the exact objects from here: works even if the remote's reference
         # tree never saw these commits and cannot reach GitLab non-interactively.
         info(f"[{host}] pushing pinned commits")
-        sh(["git", "push", "-q", f"{target}:{ckpt}", f"{r['barista']['sha']}:refs/roasts/{r['id']}"], cwd=ROOT)
-        sh(["git", "push", "-q", f"{target}:{ckpt}/coffea4bees", f"{r['coffea4bees']['sha']}:refs/roasts/{r['id']}"],
+        git_ssh = _git_ssh_args(target)
+        sh(["git", *git_ssh, "push", "-q", f"{target}:{ckpt}", f"{r['barista']['sha']}:refs/roasts/{r['id']}"], cwd=ROOT)
+        sh(["git", *git_ssh, "push", "-q", f"{target}:{ckpt}/coffea4bees", f"{r['coffea4bees']['sha']}:refs/roasts/{r['id']}"],
            cwd=ROOT / "coffea4bees")
         res = ssh_run(target, _finish_checkout_script(r, ckpt))
         print(res.stdout.strip())
+        if host == "lxplus" and not getattr(args, "no_port_check", False):
+            target = _lxplus_usable_node(resolve_ssh(hc), target, ckpt)
+        old = (r["hosts"].get(host) or {}).get("ssh")
+        if host in GATEWAY_HOSTS and old and old != target:
+            _leave_node(r, host, old, target)
         files = sorted(p for p in roast_dir(r["id"]).iterdir() if p.is_file())
         scp_to(target, files, f"{ckpt}/roasts/{r['id']}/")
         for up in r.get("inputs", {}).get("upstream", []):
@@ -1858,6 +2146,22 @@ def train_host_setting(r: dict) -> str:
     return out
 
 
+def _host_env_line(hc: dict) -> str:
+    """One line of bash exporting the "env" of a host's config (e.g. lxplus: caches off the AFS
+    home, the interim dask_lxplus). Values are double-quoted, so $USER and $HOME expand on the
+    host; directories of the cache variables are created. One line: see _xrd_auth on dedent."""
+    env = hc.get("env") or {}
+    parts = []
+    for key in sorted(env):
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+            die(f"bad environment variable name '{key}' in the host config")
+        val = str(env[key]).replace("\\", "\\\\").replace('"', '\\"').replace("`", "\\`")
+        parts.append(f'export {key}="{val}"')
+        if key.endswith(("_CACHE_HOME", "_CACHE_DIR")):
+            parts.append(f'mkdir -p "${key}" 2>/dev/null || true')
+    return "; ".join(parts)
+
+
 def _run_script(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, extra: str, resume: bool,
                 targets: str = "") -> str:
     """The bash script that runs one step inside its tmux window."""
@@ -1890,6 +2194,7 @@ def _run_script(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, extra: st
     ref = hcfg.get("reference", "")
     # NCSA Delta: which ACCESS project run_container charges and binds (default bjsv)
     project_env = f"export DELTA_PROJECT={shlex.quote(hcfg['project'])}" if hcfg.get("project") else ""
+    host_env = _host_env_line(hcfg)
     ref_proxy = f"{ref}/proxy/x509_proxy" if ref else ""
     proxy_srcs = ['"${X509_USER_PROXY:-}"', '"$HOME/.roast/x509_proxy"']
     if ref_proxy:
@@ -1904,6 +2209,7 @@ def _run_script(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, extra: st
         main() {{
         cd {rq(ckpt)} || exit 97
         {project_env}
+        {host_env}
         LOG=logs/{name}.log
         EXIT=logs/{name}.exit
         rm -f "$EXIT"
@@ -2188,6 +2494,58 @@ def _krb_refresh_script(warn_hours: int = 12) -> str:
     """)
 
 
+def _lxplus_tmux_server_script(session: str) -> str:
+    """Bash that makes sure the roast tmux server of an lxplus node is running, with `session`.
+
+    lxplus ends every process of a login session when the session closes (KillUserProcesses=yes),
+    and drops the session's AFS token. So the server is started once, outside the login session:
+    in a systemd user scope (kept alive by linger) and in its own PAG holding its own AFS token.
+    Every roast window on the node is then a child of that server and outlives the ssh that
+    opened it. The node's Kerberos cache (/run/user/<uid>/krb5cc) is shared by all logins.
+    """
+    tmux = _tmux("lxplus")
+    start = f"{tmux} new-session -d -s {shlex.quote(session)} -n hub"
+    return textwrap.dedent(f"""\
+        if ! {tmux} list-sessions >/dev/null 2>&1; then
+            if [ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" != "yes" ]; then
+                loginctl enable-linger "$USER" 2>/dev/null || echo "WARNING: could not enable linger for $USER on $(hostname): the roast would die at logout (run: loginctl enable-linger)"
+            fi
+            if command -v pagsh >/dev/null 2>&1 && command -v systemd-run >/dev/null 2>&1; then
+                KRB5CCNAME="${{KRB5CCNAME:-FILE:/run/user/$(id -u)/krb5cc}}" pagsh -c {shlex.quote(f'aklog 2>/dev/null; exec systemd-run --user --scope --quiet --unit "roast-tmux-$(date +%s)" -- {start}')}
+                echo "started the roast tmux server on $(hostname) (own PAG and systemd scope)"
+            else
+                echo "WARNING: no pagsh/systemd-run on $(hostname): starting tmux in the login session, it will not survive a logout"
+                {start}
+            fi
+        fi
+        {tmux} has-session -t {shlex.quote(session)} 2>/dev/null || {start}
+    """)
+
+
+def _lxplus_refresh_script(warn_hours: int = 12) -> str:
+    """Bash that renews the AFS token of the roast tmux server on an lxplus node, and reports the
+    Kerberos ticket it lives on.
+
+    The ticket cache of a node is one file for all the logins of a user, and every roast command
+    delegates the caller's ticket when it connects: so a `roast status` from a machine with a
+    fresh ticket is what keeps a long step alive. The AFS token is per PAG and does not follow:
+    aklog has to run inside the server's PAG, which `tmux run-shell` does.
+    """
+    tmux = _tmux("lxplus")
+    return textwrap.dedent(f"""\
+        if klist -s 2>/dev/null; then
+            {tmux} run-shell -b 'aklog >/dev/null 2>&1' 2>/dev/null || true
+            left=$(( $(date -d "$(klist 2>/dev/null | awk '/krbtgt\\//{{print $3" "$4; exit}}')" +%s 2>/dev/null || echo 0) - $(date +%s) ))
+            echo "kerberos: ticket on $(hostname -s), $(( left / 3600 ))h left"
+            if [ "$left" -lt {warn_hours * 3600} ]; then
+                echo "WARNING: the Kerberos ticket on $(hostname) expires in under {warn_hours}h: run a {TOOL} command (status) from a machine with a fresh ticket, or kinit there, before it does"
+            fi
+        else
+            echo "WARNING: no valid Kerberos ticket on $(hostname): AFS, EOS and condor submission will fail -- kinit there (or ssh in with a delegated ticket)"
+        fi
+    """)
+
+
 def _submit(args, resume: bool) -> None:
     cfg = load_config()
     r = load_roast(args.id)
@@ -2213,21 +2571,24 @@ def _submit(args, resume: bool) -> None:
                         c_done = True
                 elif c_host in r.get("hosts", {}):
                     ckpt_c = r["hosts"][c_host]["checkout"]
-                    res = sh(["ssh", *SSH_OPTS, r["hosts"][c_host].get("ssh") or c_host,
+                    c_ssh = r["hosts"][c_host].get("ssh") or c_host
+                    res = sh(["ssh", *ssh_opts(c_ssh), c_ssh,
                              f"test -f {shlex.quote(ckpt_c)}/logs/{target_step}.exit && cat {shlex.quote(ckpt_c)}/logs/{target_step}.exit"], check=False)
                     if res.returncode == 0 and res.stdout.strip() == "0":
                         c_done = True
 
             if c_done:
                 c4_done = False
-                if "cmslpc" in r.get("hosts", {}):
-                    ckpt_c4 = r["hosts"]["cmslpc"]["checkout"]
-                    res = sh(["ssh", *SSH_OPTS, r["hosts"]["cmslpc"].get("ssh") or "cmslpc",
+                c4_host = c4_step.get("host", "cmslpc")     # cmslpc by default, lxplus for an lxplus roast
+                if c4_host in r.get("hosts", {}):
+                    ckpt_c4 = r["hosts"][c4_host]["checkout"]
+                    c4_ssh = r["hosts"][c4_host].get("ssh") or c4_host
+                    res = sh(["ssh", *ssh_opts(c4_ssh), c4_ssh,
                              f"test -f {shlex.quote(ckpt_c4)}/logs/{c4_name}.exit && cat {shlex.quote(ckpt_c4)}/logs/{c4_name}.exit"], check=False)
                     if res.returncode == 0 and res.stdout.strip() == "0":
                         c4_done = True
                 if not c4_done:
-                    info(f"Step {target_step} (GPU training on {c_host}) is already complete (exit 0). Proceeding with {c4_name} (FvT closure on cmslpc)...")
+                    info(f"Step {target_step} (GPU training on {c_host}) is already complete (exit 0). Proceeding with {c4_name} (FvT closure on {c4_host})...")
                     target_step = c4_name
 
     for key, what in (("train_on", "trainings"), ("eval_on", "evaluations")):
@@ -2316,26 +2677,31 @@ def _submit(args, resume: bool) -> None:
     driver_pat = f"snakemake.*roasts/{r['id']}/config.yml"
     # Guard FIRST, before touching any file on the host: a live snakemake driver for this roast means
     # "running" (refuse); a window without a driver is a finished or derailed step and is closed.
-    guard = textwrap.dedent(f"""\
-        tmux has-session -t {session} 2>/dev/null || tmux new-session -d -s {session} -n hub
+    tmux = _tmux(host)
+    # lxplus: the session lives in roast's own tmux server, started outside the login session
+    open_session = (_lxplus_tmux_server_script(session) if host == "lxplus" else
+                    f"tmux has-session -t {session} 2>/dev/null || tmux new-session -d -s {session} -n hub\n")
+    guard = open_session + textwrap.dedent(f"""\
         if pgrep -u "$USER" -f {shlex.quote(driver_pat)} >/dev/null 2>&1; then
             echo "a snakemake driver for this roast is still running on $(hostname); refusing to double-submit" >&2
             exit 3
         fi
-        if tmux list-windows -t {session} -F '#W' 2>/dev/null | grep -qx {shlex.quote(window)}; then
-            tmux kill-window -t {session}:{shlex.quote(window)}
+        if {tmux} list-windows -t {session} -F '#W' 2>/dev/null | grep -qx {shlex.quote(window)}; then
+            {tmux} kill-window -t {session}:{shlex.quote(window)}
             if [ -f {rq(ckpt)}/logs/{step['name']}.exit ]; then
                 echo "closed finished window {window} (exit=$(cat {rq(ckpt)}/logs/{step['name']}.exit))"
             else
                 echo "closed stale window {window} (no driver process, no exit file)"
             fi
         fi
-        if tmux list-windows -t {TMUX_SESSION} -F '#W' 2>/dev/null | grep -qx {shlex.quote(window)}; then
-            tmux kill-window -t {TMUX_SESSION}:{shlex.quote(window)} 2>/dev/null || true
+        if {tmux} list-windows -t {TMUX_SESSION} -F '#W' 2>/dev/null | grep -qx {shlex.quote(window)}; then
+            {tmux} kill-window -t {TMUX_SESSION}:{shlex.quote(window)} 2>/dev/null || true
         fi
     """)
     if host == "cmslpc":
         guard += _krb_refresh_script()
+    elif host == "lxplus":
+        guard += _lxplus_refresh_script()
     res = ssh_run(target, guard, check=False)
     if res.returncode == 255:
         # The node this roast was placed on is unreachable.  Its filesystem is shared, so
@@ -2362,7 +2728,7 @@ def _submit(args, resume: bool) -> None:
         set -e
         SCRIPT={rq(f"{ckpt}/roasts/{r['id']}/run_{step['name']}.sh")}
         chmod +x "$SCRIPT"
-        tmux new-window -d -t {session} -n {shlex.quote(window)} "bash $SCRIPT"
+        {tmux} new-window -d -t {session} -n {shlex.quote(window)} "bash $SCRIPT"
         echo "launched tmux {session}:{window}"
     """)
     res = ssh_run(target, remote, check=False)
@@ -2383,7 +2749,7 @@ def _submit(args, resume: bool) -> None:
                                         "window": window, "ssh": target, "config_sha256": cfg_sha[:12]})
     log_event(r, "resume" if resume else "submit", step=step["name"], host=host)
     save_roast(r)
-    info(f"attach: ssh -t {target} tmux attach -t {session}    |    {TOOL} status {r['id']}")
+    info(f"attach: ssh -t {target} {tmux} attach -t {session}    |    {TOOL} status {r['id']}")
 
 
 # Lines worth seeing when scanning a step's log for what went wrong. `Traceback` is deliberately
@@ -2507,10 +2873,11 @@ def cmd_attach(args) -> None:
 
     target = roast_ssh(cfg, r, host) if r else resolve_ssh(host_cfg(cfg, host))
     session = _tmux_session(r)
+    tm = _tmux(host)
     if window:
-        tmux = f"tmux attach -t {session} \\; select-window -t {shlex.quote(window)} 2>/dev/null || tmux attach -t {TMUX_SESSION} \\; select-window -t {shlex.quote(window)}"
+        tmux = f"{tm} attach -t {session} \\; select-window -t {shlex.quote(window)} 2>/dev/null || {tm} attach -t {TMUX_SESSION} \\; select-window -t {shlex.quote(window)}"
     else:
-        tmux = f"tmux attach -t {session} 2>/dev/null || tmux attach -t {TMUX_SESSION}"
+        tmux = f"{tm} attach -t {session} 2>/dev/null || {tm} attach -t {TMUX_SESSION}"
     info(f"ssh -t {target} {tmux}")
     os.execvp("ssh", ["ssh", "-t", *ssh_opts(target), target, tmux])
 
@@ -2597,6 +2964,10 @@ def _proxy_push(cfg: dict, source: str, only: list[str] | None = None) -> int:
     failed = 0
     print(f"grid proxy from {source}: {left:.0f} h left")
     for host in hosts:
+        if _host_is_template(cfg["hosts"][host]):
+            if only:
+                print(f"  {host:10s} skipped (not set up in {CONFIG_PATH}: still the <user> template)")
+            continue
         prefix, paths = _proxy_transport(host, cfg["hosts"][host])
         if prefix is None or not paths:
             print(f"  {host:10s} skipped (no ssh, gcloud or namespace in its config)")
@@ -2615,7 +2986,7 @@ def _proxy_push(cfg: dict, source: str, only: list[str] | None = None) -> int:
 def _proxy_check_others(cfg: dict, source: str) -> None:
     """Time left on the copies `roast proxy` distributes."""
     for host, hc in cfg["hosts"].items():
-        if host == source:
+        if host == source or _host_is_template(hc):
             continue
         prefix, paths = _proxy_transport(host, hc)
         if prefix is None or not paths:
@@ -2642,6 +3013,7 @@ def cmd_proxy(args) -> None:
     reads EOS with a week-old proxy fails hours in.  --push only copies; --no-push only creates.
     """
     cfg = load_config()
+    args.host = args.host or service_host(cfg)      # cmslpc, or lxplus when that is what is set up
     target = resolve_ssh(host_cfg(cfg, args.host))
     only = [h for h in (args.to or "").split(",") if h] or None
     if args.check:
@@ -2830,10 +3202,12 @@ def _eos_counts_script(items: list[tuple[str, str, str]], proxies: list[str]) ->
 
 
 def _eos_file_counts(cfg: dict, r: dict, items: list[tuple[str, str, str]]) -> dict:
-    """{label: (files, why not)} for several EOS trees, in a single ssh to cmslpc."""
-    ck = (r.get("hosts", {}).get("cmslpc") or {}).get("checkout")
+    """{label: (files, why not)} for several EOS trees, in a single ssh to the service host
+    (cmslpc, or lxplus for a roast that lives there)."""
+    svc = service_host(cfg, r)
+    ck = (r.get("hosts", {}).get(svc) or {}).get("checkout")
     proxies = proxy_candidates() + ([rq(f"{ck}/proxy/x509_proxy")] if ck else [])
-    res = ssh_run(roast_ssh(cfg, r, "cmslpc"), _eos_counts_script(items, proxies), check=False)
+    res = ssh_run(roast_ssh(cfg, r, svc), _eos_counts_script(items, proxies), check=False)
     errs = [ln.strip() for ln in res.stderr.splitlines() if "[ERROR]" in ln or "error" in ln.lower()]
     detail = (errs[-1] if errs else (res.stderr.strip().splitlines() or [""])[-1])[:200]
     out = {}
@@ -2844,21 +3218,22 @@ def _eos_file_counts(cfg: dict, r: dict, items: list[tuple[str, str, str]]) -> d
             out[label] = (int(val), "") if val.isdigit() else \
                          (-1, "no such directory" if val == "missing" else (detail or "unreadable"))
     for label, _, _ in items:
-        out.setdefault(label, (-1, detail or f"no answer from {roast_ssh(cfg, r, 'cmslpc')}"))
+        out.setdefault(label, (-1, detail or f"no answer from {roast_ssh(cfg, r, svc)}"))
     return out
 
 
 def _eos_file_count(cfg: dict, r: dict, eos_url: str, path: str) -> tuple[int, str]:
     """(files under an EOS path, why not) -- the count is -1 when the tree cannot be read.
 
-    Asked from cmslpc.  The reason is carried back because "missing" and "you have no CERN
+    Asked from the service host (cmslpc, or lxplus).  The reason is carried back because "missing" and "you have no CERN
     credential on this node" call for very different responses.
     """
     # the usual places, plus this roast's own copy by absolute path: the script runs from home,
     # not from the checkout, so "$PWD/proxy/x509_proxy" would not find it
-    ck = (r.get("hosts", {}).get("cmslpc") or {}).get("checkout")
+    svc = service_host(cfg, r)
+    ck = (r.get("hosts", {}).get(svc) or {}).get("checkout")
     proxies = proxy_candidates() + ([rq(f"{ck}/proxy/x509_proxy")] if ck else [])
-    res = ssh_run(roast_ssh(cfg, r, "cmslpc"), _eos_count_script(eos_url, path, *proxies), check=False)
+    res = ssh_run(roast_ssh(cfg, r, svc), _eos_count_script(eos_url, path, *proxies), check=False)
     # xrootd puts the useful sentence on an "[ERROR] ..." line; the rest is the path echoed back
     errs = [ln.strip() for ln in res.stderr.splitlines() if "[ERROR]" in ln or "error" in ln.lower()]
     detail = (errs[-1] if errs else res.stderr.strip().splitlines()[-1] if res.stderr.strip() else "")[:200]
@@ -2868,7 +3243,7 @@ def _eos_file_count(cfg: dict, r: dict, eos_url: str, path: str) -> tuple[int, s
             if val.isdigit():
                 return int(val), ""
             return -1, "no such directory" if val == "missing" else (detail or "unreadable")
-    return -1, detail or f"no answer from {roast_ssh(cfg, r, 'cmslpc')}"
+    return -1, detail or f"no answer from {roast_ssh(cfg, r, svc)}"
 
 
 def _last_copy_ok(r: dict, kind: str):
@@ -2922,17 +3297,37 @@ def _clean_blockers(r: dict, parsed: dict) -> list[str]:
     return out
 
 
-def _rm_tree_script(top: str) -> str:
+def _rm_tree_script(top: str, host: str = "", r: dict | None = None) -> str:
     """Remove a roast's directory on a host.
 
     A plain `rm -rf` walks a pixi environment's tens of thousands of small files one unlink at a
     time, and on NFS each one is a round trip.  Unlinking in parallel first turns that wait into
     concurrency; the `rm -rf` afterwards clears the directories and anything missed.
+
+    Two things live outside the directory and go with it. With pixi's `detached-environments`
+    (the usual setting on AFS, where the roast area is quota-bound) the checkout's .pixi/envs is
+    a link to an environment kept elsewhere, over a GB per roast: it is removed too, but only if
+    the link points at a directory named `envs` inside a `<name>-<hash>` directory that is not
+    the roast itself. And, given `r`, the roast's tmux session on that host is closed (on lxplus
+    it sits in roast's own tmux server, where nobody would stumble on it).
     """
+    close = (f"{_tmux(host)} kill-session -t {shlex.quote(_tmux_session(r))} 2>/dev/null || true"
+             if r and r.get("id") else "true")
     return textwrap.dedent(f"""\
         set -u
         T={rq(top)}
+        {close}
         [ -d "$T" ] || {{ echo "  already gone: $T"; exit 0; }}
+        for L in "$T"/*/.pixi/envs; do
+            [ -L "$L" ] || continue
+            E=$(readlink -f "$L" 2>/dev/null) || continue
+            D=$(dirname "$E")
+            case "$D/" in "$T"/*) continue ;; esac
+            if [ "$(basename "$E")" = envs ] && [ -d "$E" ] && basename "$D" | grep -Eq '^.+-[0-9]+$'; then
+                find "$D" -type f -print0 2>/dev/null | xargs -0 -r -P 16 -n 512 rm -f 2>/dev/null || true
+                rm -rf "$D" && echo "  removed detached pixi environment $D"
+            fi
+        done
         find "$T" -type f -print0 2>/dev/null | xargs -0 -r -P 16 -n 512 rm -f 2>/dev/null || true
         rm -rf "$T"
         [ -d "$T" ] && {{ echo "  WARNING: $T still exists" >&2; exit 1; }} || echo "  removed $T"
@@ -3043,7 +3438,7 @@ def cmd_clean(args) -> None:
                       + ("it is empty" if n == 0 else why))
                 if re.search(r"3010|unauthorized identity|Permission denied", why):
                     print(f"  {'':10s} that is a credential, not a missing directory: "
-                          f"`{TOOL} proxy` on cmslpc, then try again")
+                          f"`{TOOL} proxy` on {service_host(cfg, r)}, then try again")
                 short = True
         for bad in probe["unsafe"]:
             print(f"  \033[31mcannot clean\033[0m: {bad}")
@@ -3067,7 +3462,7 @@ def cmd_clean(args) -> None:
                 ctx = hc.get("context", "")
                 _ensure_storage_helper(ns, ctx=ctx, host=h)
                 return sh(k8s_cmd("exec", "storage-helper", "-n", ns, "--", "rm", "-rf", top, context=ctx), check=False)
-            return ssh_run(roast_ssh(cfg, r, h), _rm_tree_script(top), check=False)
+            return ssh_run(roast_ssh(cfg, r, h), _rm_tree_script(top, h, r), check=False)
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(tops))) as pool:
             for (host, top), res in zip(tops.items(), pool.map(_clean_one, list(tops.items()))):
@@ -3103,8 +3498,9 @@ def cmd_rm(args) -> None:
     plan = [f"local   {roast_dir(rid)}", f"local   {DOCS_PROD / (rid + '.md')} (+ regenerate index)"]
     for host, h in r.get("hosts", {}).items():
         plan.append(f"{host:7s} {h['checkout'].rsplit('/', 1)[0]}   (whole roast dir on the host)")
-    if r.get("archive", {}).get("eos") or (eos.get("path") and "<" not in eos["path"]):
-        plan.append(f"eos     {eos.get('url', 'root://cmseos.fnal.gov')}/{eos.get('path', '').rstrip('/')}/{rid}   (archive AND run-scoped outputs such as friend trees)")
+    area = eos_area(cfg, r.get("analysis") or detect_analysis(r))
+    if r.get("archive", {}).get("eos") or area:
+        plan.append(f"eos     {eos.get('url', 'root://cmseos.fnal.gov')}/{area}/{rid}   (archive AND run-scoped outputs such as friend trees)")
     cb_eos, _ = cernbox_paths(cfg, r)
     plan.append(f"cernbox root://eosuser.cern.ch/{cb_eos.rstrip('/')}/{rid}")
     print(f"roast rm {rid} would remove:")
@@ -3126,18 +3522,20 @@ def cmd_rm(args) -> None:
                 continue
             target = roast_ssh(cfg, r, host)
             session = _tmux_session(r)
-            chk = ssh_run(target, f"(tmux list-windows -t {session} -F '#W' 2>/dev/null; tmux list-windows -t {TMUX_SESSION} -F '#W' 2>/dev/null) | grep -c {shlex.quote(r['label'][:16] + '_')} || true", check=False)
+            tm = _tmux(host)
+            chk = ssh_run(target, f"({tm} list-windows -t {session} -F '#W' 2>/dev/null; {tm} list-windows -t {TMUX_SESSION} -F '#W' 2>/dev/null) | grep -c {shlex.quote(r['label'][:16] + '_')} || true", check=False)
             if chk.stdout.strip() not in ("", "0"):
                 die(f"a tmux window for this roast is still open on {host}; finish or kill it first (`{TOOL} attach {rid}`)")
     ok = True
     # remote locations first, while we still have the manifest -- and EOS before the host checkouts,
     # whose proxy/x509_proxy is the credential CERN EOS needs from a cmslpc node (see _xrd_auth)
-    lpc = resolve_ssh(host_cfg(cfg, "cmslpc")) if args.keep_hosts else roast_ssh(cfg, r, "cmslpc")
-    lpc_ck = (r.get("hosts", {}).get("cmslpc") or {}).get("checkout")
+    svc = service_host(cfg, r)      # cmslpc, or lxplus for a roast that lives there
+    lpc = resolve_ssh(host_cfg(cfg, svc)) if args.keep_hosts else roast_ssh(cfg, r, svc)
+    lpc_ck = (r.get("hosts", {}).get(svc) or {}).get("checkout")
     proxy_args = [rq(f"{lpc_ck}/proxy/x509_proxy")] if lpc_ck else []
     proxy_args.extend(proxy_candidates())
-    if not args.keep_eos and eos.get("path") and "<" not in eos["path"]:
-        res = ssh_run(lpc, _eos_rm_tree_script(eos.get("url", "root://cmseos.fnal.gov"), f"{eos['path'].rstrip('/')}/{rid}", *proxy_args), check=False)
+    if not args.keep_eos and area:
+        res = ssh_run(lpc, _eos_rm_tree_script(eos.get("url", "root://cmseos.fnal.gov"), f"{area}/{rid}", *proxy_args), check=False)
         print((res.stdout + res.stderr).strip()); ok &= res.returncode == 0
     if not args.keep_cernbox:
         res = ssh_run(lpc, _eos_rm_tree_script("root://eosuser.cern.ch", f"{cb_eos.rstrip('/')}/{rid}", *proxy_args), check=False)
@@ -3154,7 +3552,7 @@ def cmd_rm(args) -> None:
                 print(f"  removed {top} on {host}")
                 continue
             top = h["checkout"].rsplit("/", 1)[0]
-            res = ssh_run(roast_ssh(cfg, r, host), _rm_tree_script(top), check=False)
+            res = ssh_run(roast_ssh(cfg, r, host), _rm_tree_script(top, host, r), check=False)
             print((res.stdout + res.stderr).strip()); ok &= res.returncode == 0
     if not ok:
         die("some remote deletions failed; local manifest kept so you can retry")
@@ -3281,6 +3679,27 @@ def cmd_resume(args) -> None:
     _submit(args, resume=True)
 
 
+# lxplus queue of a roast, as CONDOR|<step>|<scheduler or "gpu">|<JobStatus>|<count> lines.
+# Two kinds of job belong to a roast there: the dask workers of its processor rules, recognised as
+# on cmslpc by the scheduler address in their arguments (the step log names the scheduler it
+# started), and the GPU jobs of its classifier rules (software/snakemake/scripts/
+# lxplus_condor_submit.py), which run from the checkout (Iwd) and whose cluster id is in the step
+# log. Anything else in the user's queue (lxplus is also where people run unrelated jobs) is none
+# of this roast's business and is left out, where cmslpc reports it as "a roast this checkout
+# does not know"; so are completed jobs, which the CERN schedds keep listed for days.
+# One line, run from the checkout: it is interpolated into a dedent()ed template.
+_LXPLUS_CONDOR_STATUS = (
+    r"""condor_q -af:t ClusterId JobStatus Iwd Arguments 2>/dev/null | awk -F'\t' -v ck="$PWD" """
+    r"""'{ k=""; if (match($4, /tcp:\/\/[0-9.]+:[0-9]+/)) k=substr($4, RSTART, RLENGTH); """
+    r"""else if (index($3, ck) == 1) k="gpu:" $1; if (k != "" && $2 != 4) n[k "\t" $2]++ } """
+    r"""END { for (x in n) { split(x, a, "\t"); print a[1] "\t" a[2] "\t" n[x] } }' | """
+    r"""while IFS="$(printf '\t')" read -r key st cnt; do """
+    r"""case "$key" in gpu:*) pat="HTCondor cluster ${key#gpu:} "; sched=gpu ;; *) pat="$key"; sched="$key" ;; esac; """
+    r"""owner=$(grep -l -- "$pat" logs/*.log 2>/dev/null | head -1); owner=${owner##*/}; owner=${owner%%.log}; """
+    r"""echo "CONDOR|${owner:-?}|$sched|$st|$cnt"; done || true"""
+)
+
+
 def _status_script(r: dict, ckpt: str, steps: list[dict], host: str) -> str:
     # "<step>:<this roast's window name>" pairs.  The window has to be matched exactly: counting
     # names that merely end in "_<step>" reported another roast's leftover window as this one's,
@@ -3289,7 +3708,9 @@ def _status_script(r: dict, ckpt: str, steps: list[dict], host: str) -> str:
     rid = shlex.quote(r["id"])
     # Batch-system view, filtered to this roast: both schedulers record the submitting
     # directory per job (condor Iwd, slurm WorkDir), and that is the roast checkout.
-    if host == "cmslpc":
+    if host == "lxplus":
+        batch = _LXPLUS_CONDOR_STATUS
+    elif host in CONDOR_HOSTS:
         batch = "\n".join([
             # Attribute the queue to its step.  Spooling overwrites Iwd, so the submitting
             # directory is gone; what survives is the dask scheduler each worker was told to
@@ -3308,10 +3729,15 @@ def _status_script(r: dict, ckpt: str, steps: list[dict], host: str) -> str:
     else:
         batch = "true"
     session = _tmux_session(r)
+    tmux = _tmux(host)
+    # lxplus: looking at a roast also renews the AFS token of its tmux server from the ticket this
+    # very connection delegated (see _lxplus_refresh_script); silent, the output here is parsed
+    keepalive = f"{tmux} run-shell -b 'aklog >/dev/null 2>&1' 2>/dev/null || true" if host == "lxplus" else "true"
     return textwrap.dedent(f"""\
         cd {rq(ckpt)} 2>/dev/null || {{ echo "NOCHECKOUT"; exit 0; }}
+        {keepalive}
         if pgrep -u "$USER" -f {shlex.quote(f"snakemake.*roasts/{r['id']}/config.yml")} >/dev/null 2>&1; then live=1; else live=0; fi
-        WINDOWS=$( (tmux list-windows -t {session} -F '#W' 2>/dev/null; tmux list-windows -t {TMUX_SESSION} -F '#W' 2>/dev/null) || true )
+        WINDOWS=$( ({tmux} list-windows -t {session} -F '#W' 2>/dev/null; {tmux} list-windows -t {TMUX_SESSION} -F '#W' 2>/dev/null) || true )
         for SW in {step_windows}; do
             S=${{SW%%:*}}; W=${{SW#*:}}
             if [ -f logs/$S.exit ]; then st="exit=$(cat logs/$S.exit)";
@@ -3342,16 +3768,22 @@ def _condor_row(groups: list[dict]) -> str:
     """One line per dask cluster: how its workers are split across the queue."""
     by_sched = {}
     for g in groups:
-        by_sched.setdefault(g["sched"], {})[CONDOR_STATES.get(g["state"], g["state"])] = int(g["n"] or 0)
+        states = by_sched.setdefault(g["sched"], {})
+        state = CONDOR_STATES.get(g["state"], g["state"])
+        # summed: lxplus reports its GPU jobs one cluster at a time, all under the name "gpu"
+        states[state] = states.get(state, 0) + int(g["n"] or 0)
     out = []
     for sched, states in sorted(by_sched.items()):
         total = sum(states.values())
         detail = ", ".join(f"{v} {k}" for k, v in sorted(states.items(), key=lambda kv: -kv[1]))
-        word = "worker " if total == 1 else "workers"
+        if sched == "gpu":      # the classifier rules of an lxplus roast, one HTCondor GPU job each
+            word = "GPU job " if total == 1 else "GPU jobs"
+        else:
+            word = "worker " if total == 1 else "workers"
         body = f"{total:>5d} {word}"
         if states.get("HELD"):
             body = f"\033[31m{body}\033[0m"
-        out.append(f"condor  {body}  {detail}" + (f"   {sched}" if sched != "-" else ""))
+        out.append(f"condor  {body}  {detail}" + (f"   {sched}" if sched not in ("-", "gpu") else ""))
     return "\n".join(out)
 
 
@@ -4210,10 +4642,11 @@ def cmd_archive(args) -> None:
     r = load_roast(args.id)
     _refuse_if_cleaned(r, "archive")
     eos = cfg.get("eos") or {}
-    if not eos.get("path") or "<" in eos.get("path", ""):
+    area = eos_area(cfg, r.get("analysis") or detect_analysis(r))
+    if not area:
         die("set \"eos\": {\"url\": \"root://cmseos.fnal.gov\", \"path\": \"/store/user/<you>/HH4b_prod\"} in " + str(CONFIG_PATH))
     eos_url = eos.get("url", "root://cmseos.fnal.gov")
-    dst_dir = f"{eos['path'].rstrip('/')}/{r['id']}"
+    dst_dir = f"{area}/{r['id']}"
     ps = copy_settings("archive", cfg, r, args.include_test)
     if args.dry_run:
         info("archive rules: include=" + " ".join(ps["include"]) + "  exclude=" + " ".join(ps["exclude"]) + f"  max_mb={ps['max_mb'] or 'none'}")
@@ -5690,6 +6123,19 @@ def main(argv=None) -> None:
     s.add_argument("--falcon-user"); s.add_argument("--bridges2-user"); s.add_argument("--delta-user")
     s.add_argument("--delta-project", help="NCSA Delta ACCESS project (default bjsv): sets the /projects/<project> "
                    "paths and DELTA_PROJECT for run_container (accounts <project>-delta-gpu/-cpu)")
+    s.add_argument("--lxplus-user", help="CERN username for lxplus: sets the ssh target, the roast area "
+                   "(/afs/cern.ch/work/<x>/<user>/{analysis}/prod) and the reference tree")
+    s.add_argument("--lxplus-node", help="pin every roast to one lxplus node (e.g. lxplus954); by default "
+                   "the lxplus.cern.ch alias assigns one per roast and the roast remembers it")
+    s.add_argument("--lxplus-work", help="base directory of the roast area on lxplus "
+                   "(default /afs/cern.ch/work/<x>/<user>); must be visible from every lxplus node")
+    s.add_argument("--lxplus-reference", help="existing barista clone on lxplus that checkouts are cloned from "
+                   "(default: the tree roast is run from, if it is on AFS or EOS)")
+    s.add_argument("--lxplus-site", help="directory of the interim dask_lxplus install made by `run_container "
+                   "lxplus-setup` (default <reference>/.lxplus_site); exported as BARISTA_LXPLUS_SITE")
+    s.add_argument("--eos-url", help="xrootd server of the archive / {eos_prod} area "
+                   "(default root://cmseos.fnal.gov; root://eoscms.cern.ch with --lxplus-user alone)")
+    s.add_argument("--eos-path", help="path of the archive / {eos_prod} area on that server, may contain {analysis}")
     s.add_argument("--cern-user", help="CERN username: sets the CERNBox web area")
     s.add_argument("--owner", help="name shown in the cupping notes")
     s.add_argument("--force", action="store_true")
@@ -5718,6 +6164,8 @@ def main(argv=None) -> None:
     s.add_argument("--cmslpc", action="store_true", help="run GPU phases (C, D, BKG_C) on cmslpc instead of Falcon, with their "
                                                         "trainings and evaluations on ORCHARD (implies --train-on and "
                                                         "--eval-on orchard; give --train-on/--eval-on delta for Delta)")
+    s.add_argument("--lxplus", action="store_true", help="run every phase on CERN lxplus instead of cmslpc and Falcon: "
+                                                        "processors on HTCondor (dask_lxplus), GPU rules as HTCondor GPU jobs")
     s.add_argument("--analysis", help="analysis channel for CERNBox web prod (e.g. HH4b, ttHbb, HH4b_lowpt; default: auto-detected, fallback HH4b)")
     s.add_argument("--no-validate", action="store_true", help="skip automatic preflight configuration validation")
     s.add_argument("--strict", action="store_true", help="treat configuration validation warnings as fatal errors")
@@ -5725,6 +6173,8 @@ def main(argv=None) -> None:
 
     s = sub.add_parser("checkout", help="create isolated checkouts at the pinned shas on each host")
     s.add_argument("id"); s.add_argument("--host")
+    s.add_argument("--no-port-check", action="store_true", help="lxplus: skip the check that HTCondor workers can reach "
+                                                               "a dask scheduler on the node the roast lands on")
     s.set_defaults(func=cmd_checkout)
 
     for name, fn, hlp in (("submit", cmd_submit, "launch one step in a tmux window on its host"),
@@ -5744,7 +6194,8 @@ def main(argv=None) -> None:
 
     s = sub.add_parser("proxy", help="voms-proxy-init on a host (interactive) and copy the proxy to the "
                                      "other hosts, or --check the time left everywhere")
-    s.add_argument("--host", default="cmslpc", help="where the proxy is created (default cmslpc)")
+    s.add_argument("--host", help="where the proxy is created (default: cmslpc, or lxplus when that is the "
+                                  "host set up in the config)")
     s.add_argument("--valid", default="168:00", help="hours:minutes (default 168:00)")
     s.add_argument("--check", action="store_true", help="show the time left on every host, change nothing")
     s.add_argument("--push", action="store_true", help="do not create a proxy: copy the existing one to the other hosts")

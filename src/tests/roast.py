@@ -2024,6 +2024,538 @@ class TestRegistryCopySettings(unittest.TestCase):
         self.assertTrue(any("classifier_inputs" in ex for ex in ps["exclude"]))
 
 
+# ---------------------------------------------------------------------------
+# CERN lxplus as a roast host
+# ---------------------------------------------------------------------------
+LXPLUS_HC = {
+    "ssh": "u@lxplus.cern.ch", "prod_root": "/afs/cern.ch/work/u/user/{analysis}/prod",
+    "reference": "/afs/cern.ch/work/u/user/barista", "cores": 8,
+    "env": {"XDG_CACHE_HOME": "/tmp/$USER/xdg_cache", "PIXI_CACHE_DIR": "/tmp/$USER/pixi_cache",
+            "BARISTA_LXPLUS_SITE": "/afs/cern.ch/work/u/user/barista/.lxplus_site"},
+}
+CFG_LXPLUS = {
+    "hosts": {**CFG["hosts"], "lxplus": LXPLUS_HC},
+    "cernbox": CFG["cernbox"],
+    "eos": {"url": "root://eoscms.cern.ch", "path": "/eos/cms/store/group/g/user/{analysis}_prod"},
+}
+
+
+def lxplus_roast(step_name="B"):
+    r = fake_roast(step_name=step_name)
+    r["steps"][0]["host"] = "lxplus"
+    r["hosts"] = {"lxplus": {"checkout": f"/afs/cern.ch/work/u/user/HH4b/prod/{FAKE_ID}/barista",
+                             "ssh": "u@lxplus954.cern.ch"}}
+    return r
+
+
+class TestLxplusPhaseHosts(unittest.TestCase):
+    """`roast new --lxplus` puts the whole chain on lxplus; the other flags keep their meaning."""
+
+    def host(self, ph, registry_host, **flags):
+        return roast._phase_host(argparse.Namespace(**flags), ph, registry_host)
+
+    def test_every_phase_moves_to_lxplus(self):
+        for ph, registry_host in (("A", "cmslpc"), ("B", "cmslpc"), ("C", "falcon"), ("C4", "cmslpc"),
+                                  ("D", "falcon"), ("F", "cmslpc"), ("BKG_C", "falcon")):
+            with self.subTest(phase=ph):
+                self.assertEqual(self.host(ph, registry_host, lxplus=True), "lxplus")
+
+    def test_other_hosts_are_left_alone(self):
+        # a phase the registry puts on a kubernetes or HPC host was put there on purpose
+        self.assertEqual(self.host("X", "nautilus", lxplus=True), "nautilus")
+
+    def test_without_the_flag_nothing_changes(self):
+        self.assertEqual(self.host("B", "cmslpc"), "cmslpc")
+        self.assertEqual(self.host("C", "falcon"), "falcon")
+        self.assertEqual(self.host("C", "falcon", bridges2=True), "bridges2")
+        self.assertEqual(self.host("C", "falcon", cmslpc=True), "cmslpc")
+        self.assertEqual(self.host("B", "cmslpc", bridges2=True), "cmslpc")
+
+    def test_new_has_the_flag(self):
+        self.assertIn("--lxplus", self.help_of("new"))
+        self.assertIn("--no-port-check", self.help_of("checkout"))
+
+    @staticmethod
+    def help_of(cmd):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.suppress(SystemExit):
+            roast.main([cmd, "--help"])
+        return buf.getvalue()
+
+
+class TestLxplusSsh(unittest.TestCase):
+    def test_cern_targets_delegate_the_kerberos_ticket(self):
+        opts = " ".join(roast.ssh_opts("u@lxplus954.cern.ch"))
+        self.assertIn("GSSAPIAuthentication=yes", opts)
+        self.assertIn("GSSAPIDelegateCredentials=yes", opts)     # no ticket on the far side, no AFS
+        self.assertIn("StrictHostKeyChecking=accept-new", opts)  # a node the alias picked, never seen before
+        self.assertIn("BatchMode=yes", opts)
+
+    def test_other_targets_are_unchanged(self):
+        for target in ("u@cmslpc307.fnal.gov", "u@falcon.phys.cmu.edu", ""):
+            with self.subTest(target=target):
+                opts = " ".join(roast.ssh_opts(target))
+                self.assertNotIn("GSSAPI", opts)
+                self.assertNotIn("StrictHostKeyChecking", opts)
+
+    def test_git_pushes_to_cern_use_the_same_options(self):
+        args = roast._git_ssh_args("u@lxplus954.cern.ch")
+        self.assertEqual(args[0], "-c")
+        self.assertTrue(args[1].startswith("core.sshCommand=ssh "))
+        self.assertIn("GSSAPIDelegateCredentials=yes", args[1])
+        self.assertEqual(roast._git_ssh_args("u@cmslpc307.fnal.gov"), [])
+
+    def test_control_sockets_stay_off_afs(self):
+        # AFS cannot hold unix sockets: with roast run from lxplus itself every ssh would fail
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(os.environ, {"HOME": "/afs/cern.ch/user/u/user", "XDG_RUNTIME_DIR": tmp}):
+                d = roast._ssh_control_dir()
+            self.assertEqual(d, Path(tmp) / "roast-ssh")
+            with patch.dict(os.environ, {"HOME": "/afs/cern.ch/user/u/user"}):
+                os.environ.pop("XDG_RUNTIME_DIR", None)
+                d = roast._ssh_control_dir()
+            self.assertFalse(str(d).startswith("/afs/"))
+            with patch.dict(os.environ, {"HOME": tmp}):
+                self.assertEqual(roast._ssh_control_dir(), Path(tmp) / ".ssh")
+
+    def test_lxplus_is_a_gateway_host(self):
+        # checkout records the node the round-robin alias handed out, as it does for cmslpc
+        self.assertIn("lxplus", roast.GATEWAY_HOSTS)
+        self.assertIn("cmslpc", roast.GATEWAY_HOSTS)
+        r = lxplus_roast()
+        self.assertEqual(roast.roast_ssh(CFG_LXPLUS, r, "lxplus"), "u@lxplus954.cern.ch")
+
+
+class TestLxplusServiceHost(unittest.TestCase):
+    """EOS listings, deletions and the grid proxy are handled from cmslpc, or from lxplus when
+    that is where the roast (or the whole setup) lives."""
+
+    def test_cmslpc_stays_the_default(self):
+        self.assertEqual(roast.service_host(CFG), "cmslpc")
+        self.assertEqual(roast.service_host(CFG_LXPLUS), "cmslpc")
+        self.assertEqual(roast.service_host({"hosts": {}}), "cmslpc")
+
+    def test_lxplus_when_it_is_the_only_one_set_up(self):
+        cfg = json.loads(json.dumps(roast.DEFAULT_CONFIG))
+        cfg["hosts"]["lxplus"]["ssh"] = "u@lxplus.cern.ch"        # cmslpc left as the <user> template
+        self.assertEqual(roast.service_host(cfg), "lxplus")
+
+    def test_template_hosts_are_not_contacted_for_the_proxy(self):
+        cfg = json.loads(json.dumps(roast.DEFAULT_CONFIG))
+        cfg["hosts"]["lxplus"]["ssh"] = "u@lxplus.cern.ch"
+        cfg["hosts"]["lxplus"]["reference"] = "/afs/x/barista"
+        self.assertTrue(roast._host_is_template(cfg["hosts"]["cmslpc"]))
+        self.assertTrue(roast._host_is_template(cfg["hosts"]["nautilus"]))
+        self.assertFalse(roast._host_is_template(cfg["hosts"]["lxplus"]))
+        asked = []
+
+        def fake_run(prefix, script, input=None):
+            asked.append(" ".join(str(x) for x in prefix))
+            return subprocess.CompletedProcess([], 1, b"", b"")
+        with patch.object(roast, "_proxy_run", fake_run), contextlib.redirect_stdout(io.StringIO()):
+            roast._proxy_check_others(cfg, "lxplus")
+        self.assertEqual(asked, [])          # nothing but templates besides the source
+
+    def test_the_host_a_roast_is_checked_out_on_wins(self):
+        self.assertEqual(roast.service_host(CFG_LXPLUS, lxplus_roast()), "lxplus")
+        self.assertEqual(roast.service_host(CFG_LXPLUS, fake_roast()), "cmslpc")
+
+
+class TestEosArea(unittest.TestCase):
+    """eos.path is written by `roast init` with an {analysis} placeholder: the workflow, the
+    archive, `rm` and an upstream's namespace must all resolve it the same way."""
+
+    def test_placeholder_is_resolved(self):
+        self.assertEqual(roast.eos_area(CFG_LXPLUS, "ttHbb"), "/eos/cms/store/group/g/user/ttHbb_prod")
+        self.assertEqual(roast.eos_area(CFG_LXPLUS, "HH4b"), "/eos/cms/store/group/g/user/HH4b_prod")
+
+    def test_legacy_paths_follow_the_analysis(self):
+        self.assertEqual(roast.eos_area(CFG, "HH4b"), "/store/user/u/HH4b_prod")
+        self.assertEqual(roast.eos_area(CFG, "ttHbb"), "/store/user/u/ttHbb_prod")
+        self.assertEqual(roast.eos_area(CFG, "HH4b_lowpt"), "/store/user/u/HH4b_lowpt_prod")
+
+    def test_unset_or_template(self):
+        self.assertEqual(roast.eos_area({"eos": {}}, "HH4b"), "")
+        self.assertEqual(roast.eos_area({}, "HH4b"), "")
+        self.assertEqual(roast.eos_area(roast.DEFAULT_CONFIG, "HH4b"), "")
+
+    def test_workflow_and_upstream_agree(self):
+        r = lxplus_roast()
+        r["analysis"] = "ttHbb"
+        prod = roast.user_paths(CFG_LXPLUS, r)["eos_prod"]
+        self.assertEqual(prod, "root://eoscms.cern.ch//eos/cms/store/group/g/user/ttHbb_prod")
+        self.assertEqual(roast._norm_url(roast._roast_eos(CFG_LXPLUS, r)), roast._norm_url(f"{prod}/{FAKE_ID}"))
+        self.assertNotIn("{analysis}", roast._roast_eos(CFG_LXPLUS, r))
+
+
+class TestLxplusScripts(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rdir = roast.roast_dir(FAKE_ID)
+        cls.rdir.mkdir(parents=True, exist_ok=True)
+        (cls.rdir / "config.yml").write_text('label: "CI"\noutput_path: "output/CI/"\n')
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.rdir, ignore_errors=True)
+
+    def test_generated_bash_parses(self):
+        r = lxplus_roast()
+        ck = r["hosts"]["lxplus"]["checkout"]
+        scripts = {
+            "run script": roast._run_script(CFG_LXPLUS, r, r["steps"][0], ck, 8, "", False),
+            "status script": roast._status_script(r, ck, r["steps"], "lxplus"),
+            "tmux server": roast._lxplus_tmux_server_script(roast._tmux_session(r)),
+            "credential refresh": roast._lxplus_refresh_script(),
+            "port check": roast._lxplus_port_script(ck),
+            "condor status": roast._LXPLUS_CONDOR_STATUS,
+            "checkout": roast._checkout_script(LXPLUS_HC, r, ck),
+        }
+        for name, script in scripts.items():
+            with self.subTest(script=name):
+                ok, msg = bash_ok(script, name)
+                self.assertTrue(ok, msg)
+
+    def test_tmux_command_per_host(self):
+        self.assertEqual(roast._tmux("lxplus"), "tmux -L roast")
+        for host in ("cmslpc", "falcon", "bridges2", ""):
+            self.assertEqual(roast._tmux(host), "tmux")
+
+    def test_tmux_server_is_started_outside_the_login_session(self):
+        s = roast._lxplus_tmux_server_script("roast_x")
+        self.assertIn("systemd-run --user --scope", s)       # survives KillUserProcesses at logout
+        self.assertIn("pagsh -c", s)                         # own PAG ...
+        self.assertIn("aklog", s)                            # ... with its own AFS token
+        self.assertIn("enable-linger", s)
+        self.assertIn("tmux -L roast new-session -d -s roast_x -n hub", s)
+        self.assertNotRegex(s, r"(?m)^\s*tmux (?!-L roast)")  # never the user's own tmux server
+
+    def test_refresh_renews_the_afs_token_inside_the_server(self):
+        s = roast._lxplus_refresh_script()
+        self.assertIn("tmux -L roast run-shell -b 'aklog", s)
+        self.assertIn("klist -s", s)
+        self.assertIn("WARNING", s)
+
+    def test_status_script_uses_the_roast_tmux_server_and_keeps_it_alive(self):
+        r = lxplus_roast()
+        s = roast._status_script(r, r["hosts"]["lxplus"]["checkout"], r["steps"], "lxplus")
+        self.assertIn("tmux -L roast list-windows", s)
+        self.assertNotRegex(s, r"\(tmux list-windows")
+        self.assertIn("run-shell -b 'aklog", s)
+        self.assertIn("condor_q", s)
+        self.assertNotIn("squeue", s)
+
+    def test_other_hosts_keep_their_status_script(self):
+        for host in ("cmslpc", "falcon"):
+            with self.subTest(host=host):
+                r = fake_roast(host=host)
+                s = roast._status_script(r, "~/prod/x/barista", r["steps"], host)
+                self.assertNotIn("-L roast", s)
+                self.assertNotIn("aklog", s)
+                self.assertIn("(tmux list-windows", s)
+
+    def test_run_script_exports_the_host_environment(self):
+        r = lxplus_roast()
+        s = roast._run_script(CFG_LXPLUS, r, r["steps"][0], r["hosts"]["lxplus"]["checkout"], 8, "", False)
+        self.assertIn('export XDG_CACHE_HOME="/tmp/$USER/xdg_cache"', s)
+        self.assertIn('export PIXI_CACHE_DIR="/tmp/$USER/pixi_cache"', s)
+        self.assertIn('export BARISTA_LXPLUS_SITE="/afs/cern.ch/work/u/user/barista/.lxplus_site"', s)
+        self.assertLess(s.index("export XDG_CACHE_HOME"), s.index("./run_container snakemake"))
+        # eos_prod on CERN EOS, from the roast config
+        self.assertIn("eos_prod=root://eoscms.cern.ch//eos/cms/store/group/g/user/HH4b_prod", s)
+
+    def test_hosts_without_env_export_nothing(self):
+        r = fake_roast()
+        s = roast._run_script(CFG, r, r["steps"][0], "~/prod/x/barista", 8, "", False)
+        self.assertNotIn("XDG_CACHE_HOME", s)
+        self.assertEqual(roast._host_env_line(CFG["hosts"]["cmslpc"]), "")
+
+    def test_env_values_expand_on_the_host(self):
+        line = roast._host_env_line({"env": {"A_CACHE_DIR": "/tmp/$ROAST_T/c a", "B": 'x"y`z'}})
+        with tempfile.TemporaryDirectory() as tmp:
+            res = subprocess.run([BASH, "-c", line + '; printf "%s|%s" "$A_CACHE_DIR" "$B"; test -d "$A_CACHE_DIR"'],
+                                 env={**os.environ, "ROAST_T": os.path.basename(tmp), "TMPDIR": "/tmp"},
+                                 capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(res.stdout, f"/tmp/{os.path.basename(tmp)}/c a|x\"y`z")
+
+    def test_bad_env_name_is_refused(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            roast._host_env_line({"env": {"A; rm -rf x": "1"}})
+
+    def test_port_script_reports_the_state_of_the_node(self):
+        s = roast._lxplus_port_script("/afs/x/barista")
+        self.assertIn("./run_container lxplus-check 8786", s)
+        self.assertIn("lxplus_portcheck_${NODE}_8786", s)
+        self.assertIn('echo "PORT|$NODE|taken"', s)        # held by somebody else's scheduler
+        self.assertIn('echo "PORT|$NODE|own"', s)          # held by this user's dask daemon
+
+    def _pick(self, verdicts, gateway_nodes):
+        """Run _lxplus_usable_node with canned answers: {node: verdict}, and the gateway's picks."""
+        asked = []
+
+        def fake(target, script, check=True, capture=True):
+            node = target.split("@")[-1].split(".")[0]
+            asked.append(node)
+            return subprocess.CompletedProcess([], 0, f"PORT|{node}|{verdicts[node]}\n", "")
+        pool = lambda gw: [n + ".cern.ch" for n in gateway_nodes]      # noqa: E731
+        with patch.object(roast, "ssh_run", fake), patch.object(roast, "_gateway_nodes", pool), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            try:
+                return roast._lxplus_usable_node("u@lxplus.cern.ch", "u@lxplus963.cern.ch", "/afs/x/barista"), asked, err
+            except SystemExit:
+                return None, asked, err
+
+    def test_a_working_node_is_kept(self):
+        for verdict in ("open", "own", "unknown"):
+            with self.subTest(verdict=verdict):
+                target, asked, _ = self._pick({"lxplus963": verdict}, ["lxplus963"])
+                self.assertEqual(target, "u@lxplus963.cern.ch")
+                self.assertEqual(asked, ["lxplus963"])
+
+    def test_a_node_that_cannot_host_the_scheduler_is_replaced(self):
+        for verdict in ("blocked", "taken"):
+            with self.subTest(verdict=verdict):
+                target, asked, err = self._pick({"lxplus963": verdict, "lxplus954": "open"},
+                                                ["lxplus963", "lxplus954"])
+                self.assertEqual(target, "u@lxplus954.cern.ch")
+                self.assertEqual(asked, ["lxplus963", "lxplus954"])
+                self.assertIn("lxplus963", err.getvalue())
+
+    def test_pool_nodes_come_from_the_dns(self):
+        # asking the alias over ssh keeps landing on one node; the DNS knows the whole set
+        infos = [(None, None, None, None, (ip, 22)) for ip in ("188.184.1.1", "188.184.1.2", "188.184.1.1")]
+        names = {"188.184.1.1": "lxplus901.cern.ch", "188.184.1.2": "lxplus902.cern.ch"}
+        with patch.object(roast.socket, "getaddrinfo", lambda *a, **k: infos), \
+                patch.object(roast.socket, "gethostbyaddr", lambda ip: (names[ip], [], [ip])):
+            self.assertEqual(sorted(roast._gateway_nodes("u@lxplus.cern.ch")), ["lxplus901.cern.ch", "lxplus902.cern.ch"])
+
+        def no_dns(*a, **k):
+            raise OSError("no network")
+        with patch.object(roast.socket, "getaddrinfo", no_dns):
+            self.assertEqual(roast._gateway_nodes("u@lxplus.cern.ch"), [])
+
+    def test_no_working_node_is_an_error(self):
+        target, asked, err = self._pick({"lxplus963": "blocked", "lxplus964": "taken"},
+                                        ["lxplus964", "lxplus963"])
+        self.assertIsNone(target)
+        self.assertIn("no usable lxplus node", err.getvalue())
+        self.assertIn("--no-port-check", err.getvalue())
+
+
+class TestLxplusMove(unittest.TestCase):
+    """A later checkout can land on another node; the roast follows, unless a step is running."""
+
+    def test_leave_script(self):
+        r = lxplus_roast()
+        s = roast._leave_node_script(r, "lxplus")
+        ok, msg = bash_ok(s, "leave node")
+        self.assertTrue(ok, msg)
+        self.assertIn(f"snakemake.*roasts/{FAKE_ID}/config.yml", s)
+        self.assertIn("tmux -L roast kill-session -t", s)
+        self.assertLess(s.index("pgrep"), s.index("kill-session"))      # never under a running step
+
+    def test_a_running_step_keeps_the_roast_where_it_is(self):
+        r = lxplus_roast()
+
+        def busy(target, script, check=True, capture=True):
+            return subprocess.CompletedProcess([], 3, "", "a snakemake driver of this roast is still running")
+        with patch.object(roast, "ssh_run", busy), contextlib.redirect_stderr(io.StringIO()) as err:
+            with self.assertRaises(SystemExit):
+                roast._leave_node(r, "lxplus", "u@lxplus954.cern.ch", "u@lxplus999.cern.ch")
+        self.assertIn("lxplus954", err.getvalue())
+        self.assertEqual(r["history"], [])
+
+    def test_an_idle_or_dead_node_is_left(self):
+        for rc in (0, 255):
+            with self.subTest(returncode=rc):
+                r = lxplus_roast()
+
+                def idle(target, script, check=True, capture=True):
+                    return subprocess.CompletedProcess([], rc, "", "")
+                with patch.object(roast, "ssh_run", idle), contextlib.redirect_stderr(io.StringIO()):
+                    roast._leave_node(r, "lxplus", "u@lxplus954.cern.ch", "u@lxplus999.cern.ch")
+                self.assertEqual(r["history"][-1]["event"], "repin")
+
+
+class TestRemoveRoastDirectory(unittest.TestCase):
+    """What goes with a roast's directory: its detached pixi environment and its tmux session."""
+
+    def make(self, tmp, env_name="snakemake-analysis-1234567890", link_to="envs"):
+        top = Path(tmp) / "prod" / FAKE_ID
+        (top / "barista" / ".pixi").mkdir(parents=True)
+        (top / "barista" / "runner.py").write_text("x")
+        env = Path(tmp) / "pixi_envs" / env_name
+        (env / "envs" / "default" / "bin").mkdir(parents=True)
+        (env / "envs" / "default" / "bin" / "python").write_text("x")
+        (env / "other").mkdir()
+        (top / "barista" / ".pixi" / "envs").symlink_to(env / link_to)
+        return top, env
+
+    def run_rm(self, top, **kw):
+        return subprocess.run([BASH, "-s"], input=roast._rm_tree_script(str(top), **kw), text=True, capture_output=True)
+
+    def test_detached_environment_goes_with_the_roast(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            top, env = self.make(tmp)
+            res = self.run_rm(top)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertFalse(top.exists())
+            self.assertFalse(env.exists())
+            self.assertTrue(env.parent.is_dir())          # the area of the environments itself stays
+            self.assertIn("removed detached pixi environment", res.stdout)
+
+    def test_a_link_to_anything_else_is_not_followed(self):
+        # not a directory called "envs", or not inside a <name>-<hash> directory: leave it alone
+        for kw in ({"link_to": "other"}, {"env_name": "shared"}):
+            with self.subTest(**kw), tempfile.TemporaryDirectory() as tmp:
+                top, env = self.make(tmp, **kw)
+                res = self.run_rm(top)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertFalse(top.exists())
+                self.assertTrue((env / "envs" / "default" / "bin" / "python").exists())
+
+    def test_plain_checkout_without_detached_environment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            top = Path(tmp) / "prod" / FAKE_ID
+            (top / "barista" / ".pixi" / "envs" / "default").mkdir(parents=True)
+            res = self.run_rm(top)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertFalse(top.exists())
+
+    def test_tmux_session_is_closed_on_the_right_server(self):
+        r = lxplus_roast()
+        s = roast._rm_tree_script("/afs/x/prod/" + FAKE_ID, "lxplus", r)
+        self.assertIn(f"tmux -L roast kill-session -t {roast._tmux_session(r)}", s)
+        s = roast._rm_tree_script("~/prod/" + FAKE_ID, "cmslpc", fake_roast())
+        self.assertIn(f"tmux kill-session -t {roast._tmux_session(fake_roast())}", s)
+        self.assertNotIn("kill-session", roast._rm_tree_script("~/prod/" + FAKE_ID))
+        for script in (s, roast._rm_tree_script("/afs/x y/prod/" + FAKE_ID, "lxplus", r)):
+            ok, msg = bash_ok(script, "rm tree")
+            self.assertTrue(ok, msg)
+
+
+class TestLxplusQueue(unittest.TestCase):
+    """The queue view of an lxplus roast: its dask workers and its GPU jobs, nothing else."""
+
+    def run_status(self, queue_lines, logs):
+        with tempfile.TemporaryDirectory() as tmp:
+            ck = Path(tmp) / "barista"
+            (ck / "logs").mkdir(parents=True)
+            for name, text in logs.items():
+                (ck / "logs" / f"{name}.log").write_text(text)
+            bindir = Path(tmp) / "bin"
+            bindir.mkdir()
+            data = Path(tmp) / "queue.txt"
+            data.write_text("".join(l.replace("CK", str(ck)) + "\n" for l in queue_lines))
+            fake = bindir / "condor_q"
+            fake.write_text(f"#!/bin/bash\ncat {shlex.quote(str(data))}\n")
+            fake.chmod(0o755)
+            res = subprocess.run([BASH, "-c", roast._LXPLUS_CONDOR_STATUS], cwd=ck, capture_output=True, text=True,
+                                 env={**os.environ, "PATH": f"{bindir}:{os.environ['PATH']}"})
+            self.assertEqual(res.returncode, 0, res.stderr)
+            return sorted(res.stdout.split())
+
+    QUEUE = [
+        # ClusterId, JobStatus, Iwd, Arguments
+        "100\t2\t/pool/spool/1\tdask worker tcp://188.184.1.2:8786 --nthreads 1",
+        "101\t2\t/pool/spool/2\tdask worker tcp://188.184.1.2:8786 --nthreads 1",
+        "102\t1\t/pool/spool/3\tdask worker tcp://188.184.1.2:8786 --nthreads 1",
+        "103\t4\t/pool/spool/4\tdask worker tcp://188.184.1.2:8786 --nthreads 1",   # completed, still listed
+        "200\t2\tCK\tjobscript.sh",                                                  # GPU job of step C
+        "201\t1\tCK\tjobscript.sh",
+        "300\t2\t/afs/cern.ch/work/u/user/other/jobs\ttrain_condor.sh",              # the user's own job
+        "400\t2\t/pool/spool/9\tdask worker tcp://188.184.9.9:8786",                 # another roast's workers
+    ]
+    LOGS = {
+        "B": "INFO Connecting to shared Dask scheduler at tcp://188.184.1.2:8786...\n",
+        "C": "[lxplus_condor_submit] rule 'train' job 3 -> HTCondor cluster 200 (1 GPU, x.sub)\n"
+             "[lxplus_condor_submit] rule 'evaluate' job 4 -> HTCondor cluster 201 (1 GPU, y.sub)\n",
+    }
+
+    def test_jobs_are_attributed_to_their_step(self):
+        out = self.run_status(self.QUEUE, self.LOGS)
+        self.assertIn("CONDOR|B|tcp://188.184.1.2:8786|2|2", out)
+        self.assertIn("CONDOR|B|tcp://188.184.1.2:8786|1|1", out)
+        self.assertIn("CONDOR|C|gpu|2|1", out)
+        self.assertIn("CONDOR|C|gpu|1|1", out)
+
+    def test_unrelated_and_completed_jobs_are_left_out(self):
+        out = self.run_status(self.QUEUE, self.LOGS)
+        self.assertFalse([l for l in out if "train_condor" in l or "|4|" in l], out)
+        self.assertEqual(len([l for l in out if l.startswith("CONDOR|B|") or l.startswith("CONDOR|C|")]), 4)
+        # workers of a scheduler no local log names belong to a roast this checkout cannot see
+        self.assertIn("CONDOR|?|tcp://188.184.9.9:8786|2|1", out)
+
+    def test_empty_queue_is_not_an_error(self):
+        self.assertEqual(self.run_status([], self.LOGS), [])
+
+    def test_gpu_jobs_are_summed_and_named(self):
+        groups = [{"sched": "gpu", "state": "2", "n": "1"}, {"sched": "gpu", "state": "2", "n": "1"},
+                  {"sched": "gpu", "state": "1", "n": "3"}]
+        row = roast._condor_row(groups)
+        self.assertIn("5 GPU jobs", row)
+        self.assertIn("2 running", row)
+        self.assertIn("3 idle", row)
+        self.assertNotIn("workers", row)
+        one = roast._condor_row([{"sched": "tcp://1.2.3.4:8786", "state": "2", "n": "7"}])
+        self.assertIn("7 workers", one)
+        self.assertIn("tcp://1.2.3.4:8786", one)
+
+    def test_status_output_is_parsed(self):
+        st = roast._parse_status("STEP|C|running|tmux=1||last line\nCONDOR|C|gpu|2|1\nCONDOR|C|gpu|1|2\n")
+        self.assertEqual(len(st["condor"]["C"]), 2)
+        self.assertIn("3 GPU jobs", roast._condor_row(st["condor"]["C"]))
+
+
+class TestLxplusInit(unittest.TestCase):
+    def init(self, *argv):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.json"
+            with patch.object(roast, "CONFIG_PATH", path), contextlib.redirect_stderr(io.StringIO()), \
+                    patch.object(roast, "SSH_CONTROL_DIR", Path(tmp) / "cm"):
+                roast.main(["init", *argv])
+            return json.loads(path.read_text())
+
+    def test_lxplus_user_fills_the_host(self):
+        cfg = self.init("--lxplus-user", "jdoe", "--lxplus-reference", "/afs/cern.ch/work/j/jdoe/barista",
+                        "--eos-path", "/eos/cms/store/group/g/jdoe/{analysis}_prod")
+        hc = cfg["hosts"]["lxplus"]
+        self.assertEqual(hc["ssh"], "jdoe@lxplus.cern.ch")
+        self.assertEqual(hc["prod_root"], "/afs/cern.ch/work/j/jdoe/{analysis}/prod")
+        self.assertEqual(hc["reference"], "/afs/cern.ch/work/j/jdoe/barista")
+        self.assertEqual(hc["env"]["BARISTA_LXPLUS_SITE"], "/afs/cern.ch/work/j/jdoe/barista/.lxplus_site")
+        self.assertEqual(cfg["eos"], {"url": "root://eoscms.cern.ch", "path": "/eos/cms/store/group/g/jdoe/{analysis}_prod"})
+        self.assertEqual(roast.service_host(cfg), "lxplus")
+        self.assertEqual(roast.user_paths(cfg, analysis="ttHbb")["eos_prod"],
+                         "root://eoscms.cern.ch//eos/cms/store/group/g/jdoe/ttHbb_prod")
+
+    def test_node_work_and_site_options(self):
+        cfg = self.init("--lxplus-user", "jdoe", "--lxplus-node", "lxplus954", "--lxplus-work", "/eos/user/j/jdoe/roast/",
+                        "--lxplus-reference", "/eos/user/j/jdoe/barista", "--lxplus-site", "/afs/cern.ch/user/j/jdoe/.barista/lxplus_site")
+        hc = cfg["hosts"]["lxplus"]
+        self.assertEqual(hc["ssh"], "jdoe@lxplus954.cern.ch")
+        self.assertEqual(hc["prod_root"], "/eos/user/j/jdoe/roast/{analysis}/prod")
+        self.assertEqual(hc["env"]["BARISTA_LXPLUS_SITE"], "/afs/cern.ch/user/j/jdoe/.barista/lxplus_site")
+
+    def test_with_cmslpc_the_fnal_archive_is_kept(self):
+        cfg = self.init("--cmslpc-user", "jdoe", "--lxplus-user", "jdoe", "--lxplus-reference", "/afs/x/barista")
+        self.assertEqual(cfg["eos"]["url"], "root://cmseos.fnal.gov")
+        self.assertEqual(cfg["eos"]["path"], "/store/user/jdoe/{analysis}_prod")
+        self.assertEqual(roast.service_host(cfg), "cmslpc")
+
+    def test_checkout_path_follows_the_analysis(self):
+        cfg = self.init("--lxplus-user", "jdoe", "--lxplus-reference", "/afs/x/barista")
+        r = lxplus_roast()
+        r["analysis"] = "ttHbb"
+        self.assertEqual(roast.checkout_path(cfg, r, "lxplus"), f"/afs/cern.ch/work/j/jdoe/ttHbb/prod/{FAKE_ID}/barista")
+
+    def test_default_config_has_the_host(self):
+        hc = roast.DEFAULT_CONFIG["hosts"]["lxplus"]
+        self.assertIn("lxplus.cern.ch", hc["ssh"])
+        self.assertIn("env", hc)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 
