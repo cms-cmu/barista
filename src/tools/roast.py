@@ -1779,14 +1779,36 @@ def _push_nautilus_proxy(cfg: dict, ns: str, paths: list[str], min_hours: float 
     info(f"[{host}] grid proxy refreshed from LPC ({new_left:.0f} h left)")
 
 
-def _checkout_nautilus(cfg: dict, r: dict, ckpt: str, host: str = "nautilus") -> None:
+def _checkout_nautilus(cfg: dict, r: dict, ckpt: str, host: str = "nautilus", render_only: bool = False) -> None:
     hc = host_cfg(cfg, host)
     ns = hc.get("namespace", "cms-cmu")
     ctx = hc.get("context", "")
     user = hc.get("user", getpass.getuser())
     ref = hc.get("reference", f"/workspace/users/{user}/barista")
 
-    info(f"[{host}] preparing {ckpt}")
+    info(f"[{host}] preparing {ckpt}" + (" (render-only)" if render_only else ""))
+
+    setup_cmd = f"mkdir -p {ckpt}/roasts/{r['id']} {ckpt}/logs /workspace/users/{user}/.kube"
+    copy_script = f"""
+    for item in proxy run_container runner.py pixi.toml pixi.lock; do
+        if [ -e "{ref}/$item" ] && [ ! -e "{ckpt}/$item" ]; then
+            cp -al "{ref}/$item" "{ckpt}/$item" 2>/dev/null || cp -r "{ref}/$item" "{ckpt}/$item"
+        fi
+    done
+    """
+
+    if render_only:
+        r.setdefault("hosts", {})[host] = {"checkout": ckpt, "checked_out": now()}
+        log_event(r, "checkout", host=host)
+        save_roast(r)
+        info(f"[{host}] recorded hosts.{host} in roast.json (render-only, no local kubectl run)")
+        info(f"[{host}] namespace={ns}  pod=storage-helper  checkout={ckpt}  reference={ref}")
+        info(f"[{host}] storage-helper setup command: {setup_cmd}")
+        info(f"[{host}] storage-helper hardlink command: "
+             f"for item in proxy run_container runner.py pixi.toml pixi.lock; do "
+             f"[ -e {ref}/$item ] && [ ! -e {ckpt}/$item ] && (cp -al {ref}/$item {ckpt}/$item 2>/dev/null || cp -r {ref}/$item {ckpt}/$item); done")
+        info(f"[{host}] stage roasts/{r['id']}/ (and upstream roast dirs), sync barista@{r['barista']['sha'][:12]} + coffea4bees@{r['coffea4bees']['sha'][:12]}, and ensure {ckpt}/proxy/x509_proxy via storage-helper")
+        return
 
     # Verify connection to Kubernetes namespace
     check_ns = sh(k8s_cmd("get", "ns", ns, context=ctx), check=False)
@@ -1795,19 +1817,11 @@ def _checkout_nautilus(cfg: dict, r: dict, ckpt: str, host: str = "nautilus") ->
     _ensure_storage_helper(ns, ctx=ctx, host=host)
 
     # 1. Create directory structure on shared storage via storage-helper
-    setup_cmd = f"mkdir -p {ckpt}/roasts/{r['id']} {ckpt}/logs /workspace/users/{user}/.kube"
     sh_run = sh(k8s_cmd("exec", "-i", "storage-helper", "-n", ns, "--", "sh", "-c", setup_cmd, context=ctx), check=False)
     if sh_run.returncode != 0:
         die(f"failed to create directories on {host} storage: {sh_run.stderr.strip()}")
 
     # 2. Hardlink reference tree on shared storage (instantaneous cp -al for non-code dirs/files)
-    copy_script = f"""
-    for item in proxy run_container runner.py pixi.toml pixi.lock; do
-        if [ -e "{ref}/$item" ] && [ ! -e "{ckpt}/$item" ]; then
-            cp -al "{ref}/$item" "{ckpt}/$item" 2>/dev/null || cp -r "{ref}/$item" "{ckpt}/$item"
-        fi
-    done
-    """
     sh(k8s_cmd("exec", "-i", "storage-helper", "-n", ns, "--", "sh", "-c", copy_script, context=ctx), check=False)
 
     # 3. Ship roast files (config.yml, roast.json) via kubectl cp
@@ -2057,7 +2071,7 @@ def cmd_checkout(args) -> None:
     for host in hosts:
         ckpt = checkout_path(cfg, r, host)
         if host in K8S_HOSTS:
-            _checkout_nautilus(cfg, r, ckpt, host=host)
+            _checkout_nautilus(cfg, r, ckpt, host=host, render_only=bool(getattr(args, "render_only", False)))
             continue
         hc = host_cfg(cfg, host)
         target = resolve_ssh(hc)
@@ -2266,20 +2280,22 @@ def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args
     user = hc.get("user", getpass.getuser())
     jname = _k8s_job_name(r, step)
     ref = hc.get("reference", f"/workspace/users/{user}/barista")
-    _ensure_storage_helper(ns, ctx=ctx, host=host)
-    _push_nautilus_proxy(cfg, ns, [f"{ckpt}/proxy/x509_proxy", f"{ref}/proxy/x509_proxy"], ctx=ctx, host=host)
+    render_only = bool(getattr(args, "render_only", False))
+    if not render_only:
+        _ensure_storage_helper(ns, ctx=ctx, host=host)
+        _push_nautilus_proxy(cfg, ns, [f"{ckpt}/proxy/x509_proxy", f"{ref}/proxy/x509_proxy"], ctx=ctx, host=host)
 
-    # 1. Guard against double-submit
-    jres = sh(k8s_cmd("get", "job", jname, "-n", ns, "-o", "json", context=ctx), check=False)
-    if jres.returncode == 0:
-        try:
-            jinfo = json.loads(jres.stdout)
-            if jinfo.get("status", {}).get("active", 0) > 0:
-                die(f"a Kubernetes Job '{jname}' for this roast is still running on {host}; refusing to double-submit")
-        except Exception:
-            pass
-        sh(k8s_cmd("delete", "job", jname, "-n", ns, "--ignore-not-found", context=ctx), check=False)
-        info(f"[{host}] removed previous job {jname}")
+        # 1. Guard against double-submit
+        jres = sh(k8s_cmd("get", "job", jname, "-n", ns, "-o", "json", context=ctx), check=False)
+        if jres.returncode == 0:
+            try:
+                jinfo = json.loads(jres.stdout)
+                if jinfo.get("status", {}).get("active", 0) > 0:
+                    die(f"a Kubernetes Job '{jname}' for this roast is still running on {host}; refusing to double-submit")
+            except Exception:
+                pass
+            sh(k8s_cmd("delete", "job", jname, "-n", ns, "--ignore-not-found", context=ctx), check=False)
+            info(f"[{host}] removed previous job {jname}")
 
     name = step["name"]
     smk = step["snakefile"]
@@ -2414,8 +2430,8 @@ def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args
                     cpu: "2"
                     memory: "4Gi"
                   requests:
-                    cpu: "500m"
-                    memory: "2Gi"
+                    cpu: "2"
+                    memory: "4Gi"
                 volumeMounts:
                 - mountPath: /workspace
                   name: ceph-storage
@@ -2425,27 +2441,31 @@ def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args
                   claimName: cms-cmu-storage
     """)
 
-    # Sync code at pinned roast SHAs to cluster shared storage if not already present
-    has_code = sh(k8s_cmd("exec", "-i", "storage-helper", "-n", ns, "--", "test", "-d", f"{ckpt}/coffea4bees", context=ctx), check=False)
-    if has_code.returncode != 0:
-        _sync_nautilus_code(cfg, r, ckpt, host=host)
-
     manifest_path = roast_dir(r["id"]) / f"job_{name}.yaml"
     manifest_path.write_text(manifest)
 
-    # 3. Apply manifest
-    res = sh(k8s_cmd("apply", "--validate=false", "-f", str(manifest_path), context=ctx), check=False)
-    if res.returncode != 0:
-        die(f"failed to submit Kubernetes Job to {host}: {res.stderr.strip()}")
-    print(res.stdout.strip())
-
-    # 4. Sync updated config.yml to shared storage if changed
     cfg_sha = sha256_file(roast_dir(r["id"]) / "config.yml")
-    if cfg_sha != r["config"]["sha256"]:
+    cfg_changed = cfg_sha != r["config"]["sha256"]
+    if cfg_changed:
         r["config"]["sha256"] = cfg_sha
         log_event(r, "config-edited", sha256=cfg_sha[:12])
-        sh(k8s_cmd("cp", str(roast_dir(r["id"]) / "config.yml"),
-                   f"{ns}/storage-helper:{ckpt}/roasts/{r['id']}/config.yml", context=ctx), check=False)
+
+    if not render_only:
+        # Sync code at pinned roast SHAs to cluster shared storage if not already present
+        has_code = sh(k8s_cmd("exec", "-i", "storage-helper", "-n", ns, "--", "test", "-d", f"{ckpt}/coffea4bees", context=ctx), check=False)
+        if has_code.returncode != 0:
+            _sync_nautilus_code(cfg, r, ckpt, host=host)
+
+        # 3. Apply manifest
+        res = sh(k8s_cmd("apply", "--validate=false", "-f", str(manifest_path), context=ctx), check=False)
+        if res.returncode != 0:
+            die(f"failed to submit Kubernetes Job to {host}: {res.stderr.strip()}")
+        print(res.stdout.strip())
+
+        # 4. Sync updated config.yml to shared storage if changed
+        if cfg_changed:
+            sh(k8s_cmd("cp", str(roast_dir(r["id"]) / "config.yml"),
+                       f"{ns}/storage-helper:{ckpt}/roasts/{r['id']}/config.yml", context=ctx), check=False)
 
     step.setdefault("runs", []).append({
         "ts": now(), "cores": cores, "extra": args.extra or "",
@@ -2455,8 +2475,12 @@ def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args
     })
     log_event(r, "resume" if resume else "submit", step=name, host=host)
     save_roast(r)
-    info(f"[{host}] launched Kubernetes Job {jname}")
-    info(f"attach: {TOOL} attach {r['id']} --step {name}    |    {TOOL} status {r['id']}")
+    if render_only:
+        info(f"[{host}] rendered Kubernetes Job manifest (render-only): {manifest_path}")
+        info(f"[{host}] job={jname}  namespace={ns}  (apply via kubernetes MCP kubectl_apply)")
+    else:
+        info(f"[{host}] launched Kubernetes Job {jname}")
+        info(f"attach: {TOOL} attach {r['id']} --step {name}    |    {TOOL} status {r['id']}")
 
 
 def _krb_refresh_script(warn_hours: int = 12) -> str:
@@ -2552,7 +2576,7 @@ def _submit(args, resume: bool) -> None:
     target_step = args.step
 
     # If user requests step C or BKG_C, check if GPU training is already exit 0 and C4 needs to run
-    if target_step in ("C", "BKG_C"):
+    if target_step in ("C", "BKG_C") and not getattr(args, "render_only", False):
         c_step = next((s for s in r.get("steps", []) if s["name"] == target_step), None)
         c4_name = "C4" if target_step == "C" else "BKG_C4"
         c4_step = next((s for s in r.get("steps", []) if s["name"] == c4_name), None)
@@ -6175,6 +6199,8 @@ def main(argv=None) -> None:
     s.add_argument("id"); s.add_argument("--host")
     s.add_argument("--no-port-check", action="store_true", help="lxplus: skip the check that HTCondor workers can reach "
                                                                "a dask scheduler on the node the roast lands on")
+    s.add_argument("--render-only", action="store_true", help="nautilus/gcp: record hosts.<host> in roast.json and print "
+                                                              "the checkout path and storage-helper commands without running local kubectl")
     s.set_defaults(func=cmd_checkout)
 
     for name, fn, hlp in (("submit", cmd_submit, "launch one step in a tmux window on its host"),
@@ -6187,6 +6213,8 @@ def main(argv=None) -> None:
                                          "be swallowed by --config). resume reuses the last real run's targets")
         s.add_argument("-n", "--dry-run", action="store_true", help="snakemake -n: show the plan, run nothing")
         s.add_argument("-t", "--test", action="store_true", help="--config test=true: the workflow's small local test slice")
+        s.add_argument("--render-only", action="store_true", help="nautilus/gcp: render roasts/<id>/job_<STEP>.yaml and update "
+                                                                  "roast.json without running local kubectl (for applying via kubernetes MCP)")
         s.add_argument("--train-on", choices=(*TRAIN_HOSTS, "host"), help="change where this roast's classifier trainings "
                                                                         "run (saved): orchard, delta, or host = the step's own host")
         s.add_argument("--eval-on", choices=(*TRAIN_HOSTS, "host"), help="same for the classifier evaluations")

@@ -72,7 +72,7 @@ Create a roast manifest (`roasts/<id>/roast.json`) and capture the merged config
 Create isolated checkouts at the pinned SHAs on each host.
 
 ```bash
-bin/roast checkout <id> [--host <host>] [--no-port-check]
+bin/roast checkout <id> [--host <host>] [--no-port-check] [--render-only]
 ```
 
 | Argument / Flag | Description |
@@ -80,6 +80,7 @@ bin/roast checkout <id> [--host <host>] [--no-port-check]
 | `id` | Roast ID or unique prefix. |
 | `--host <host>` | Checkout only on this host. |
 | `--no-port-check` | On `lxplus`, skip the probe job checking that HTCondor workers can reach the dask scheduler port. |
+| `--render-only` | On `nautilus`/`gcp`, record `hosts.<host>` in `roast.json` and print the checkout path and `storage-helper` commands without invoking local `kubectl` (for sandboxed environments using the `kubernetes` MCP server). |
 
 ---
 
@@ -102,6 +103,7 @@ bin/roast resume <id> --step <step> [options]
 | `--targets "<targets>"` | Snakemake targets (rules or files), quoted if several (e.g. `--targets all_M1`). |
 | `-n`, `--dry-run` | Run `snakemake -n` (show plan, run nothing). |
 | `-t`, `--test` | Pass `--config test=true` (small local test slice). |
+| `--render-only` | On `nautilus`/`gcp`, render `roasts/<id>/job_<STEP>.yaml` and update `roast.json` without invoking local `kubectl` (for applying via the `kubernetes` MCP server). |
 | `--train-on {orchard,delta,host}` | Override where classifier trainings run (`host` reverts to the step's own host); saved in `roast.json`. |
 | `--eval-on {orchard,delta,host}` | Override where classifier evaluations run; saved in `roast.json`. |
 
