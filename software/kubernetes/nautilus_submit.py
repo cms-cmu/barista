@@ -496,8 +496,10 @@ def main():
         "bkg_syst_C_2_train",
         "bkg_syst_C_3_evaluate",
     }
-    if n_gpus(resources) > 0 or rule in gpu_needed_rules:
-        gpus = max(n_gpus(resources), 1)
+    if any(k in resources for k in ("request_gpus", "gpus", "gpu")):
+        gpus = max(n_gpus(resources), 0)
+    elif rule in gpu_needed_rules:
+        gpus = 1
     else:
         gpus = 0
     threads = props.get("threads", 1)
