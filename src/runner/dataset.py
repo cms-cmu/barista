@@ -454,8 +454,11 @@ def process_tt_for_mixed(dataset, year, metadata, metadata_dataset, fileset, arg
 
 def process_data_dataset(dataset, year, metadata, metadata_dataset, fileset, args, config_runner):
     """Process regular data dataset configuration."""
+    year_eras = (config_runner.get('year_eras') or {}).get(year)
     for iera, ifile in metadata['datasets'][dataset][year][config_runner['data_tier']].items():
         if args.era and iera not in args.era:
+            continue
+        if year_eras and iera not in year_eras:
             continue
         idataset = f'{dataset}_{year}{iera}'
         meta = copy(metadata_dataset[dataset])

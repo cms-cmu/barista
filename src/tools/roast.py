@@ -4189,6 +4189,7 @@ def cmd_publish(args) -> None:
             upload_script = textwrap.dedent(f"""\
                 set -e
                 cd {rq(ck)}
+                [ -d .pixi/envs/default/bin ] && PATH="$PWD/.pixi/envs/default/bin:$PATH"
                 cat > index.html
                 {_xrd_auth('root://eosuser.cern.ch', *proxy_candidates())}
                 xrdcp -f -s index.html "root://eosuser.cern.ch/{eos_dir}/index.html"
