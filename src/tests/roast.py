@@ -2004,6 +2004,12 @@ class TestNautilusRenderOnly(unittest.TestCase):
         self.assertTrue(manifest_path.is_file())
         manifest_text = manifest_path.read_text()
         self.assertIn("namespace: cms-cmu", manifest_text)
+        # Self-bootstrapping: starts in /workspace, creates checkout dir, fetches pinned archives if missing, unpacks config/roast.json
+        self.assertIn("workingDir: /workspace", manifest_text)
+        self.assertIn(f"mkdir -p {ckpt}/logs {ckpt}/roasts/{self.r['id']}", manifest_text)
+        self.assertIn("[bootstrap] fetching barista", manifest_text)
+        self.assertIn("[bootstrap] fetching coffea4bees", manifest_text)
+        self.assertIn("base64.b64decode", manifest_text)
         # Verify NRP 20% resource rule: requests match limits (cpu 2, memory 4Gi)
         self.assertIn('limits:\n            cpu: "2"\n            memory: "4Gi"\n          requests:\n            cpu: "2"\n            memory: "4Gi"', manifest_text)
 
