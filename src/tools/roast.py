@@ -2271,6 +2271,101 @@ def _run_script(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, extra: st
     """)
 
 
+def _nautilus_bootstrap_block(r: dict, ckpt: str, ref: str) -> str:
+    """Build shell lines that self-bootstrap a Nautilus/GCP orchestrator Job on CephFS.
+
+    Ensures the checkout dir exists, hardlinks non-code assets (proxy, pixi, etc.) from `ref`,
+    fetches pinned barista/coffea4bees GitLab HTTPS archives if code is missing, and unpacks
+    the roast's config.yml + roast.json (+ upstream roast.json) directly from an embedded
+    gzipped tar bundle. Allows `roast submit --render-only` + MCP `kubectl_apply` to work
+    without requiring `storage-helper` or `kubectl cp`.
+    """
+    import base64
+    import io
+    import tarfile
+
+    rid = r["id"]
+    rdir = roast_dir(rid)
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        for fname in ("config.yml", "roast.json"):
+            fpath = rdir / fname
+            if fpath.is_file():
+                tf.add(str(fpath), arcname=f"roasts/{rid}/{fname}")
+        for up in r.get("inputs", {}).get("upstream", []):
+            up_id = up.get("id")
+            if up_id:
+                up_json = roast_dir(up_id) / "roast.json"
+                if up_json.is_file():
+                    tf.add(str(up_json), arcname=f"roasts/{up_id}/roast.json")
+    bundle_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+
+    barista_sha = r.get("barista", {}).get("sha", "")
+    barista_web = (r.get("barista", {}).get("web") or "https://gitlab.cern.ch/cms-cmu/barista").rstrip("/")
+    c4b_sha = r.get("coffea4bees", {}).get("sha", "")
+    c4b_web = (r.get("coffea4bees", {}).get("web") or "https://gitlab.cern.ch/cms-cmu/coffea4bees").rstrip("/")
+
+    indent = "                  "
+    lines = [
+        f"{indent}mkdir -p {shlex.quote(ckpt)}/logs {shlex.quote(ckpt)}/roasts/{shlex.quote(rid)}",
+        f"{indent}cd {shlex.quote(ckpt)}",
+        f"{indent}for item in proxy run_container runner.py pixi.toml pixi.lock; do",
+        f"{indent}    if [ -e {shlex.quote(ref)}/\"$item\" ] && [ ! -e {shlex.quote(ckpt)}/\"$item\" ]; then",
+        f"{indent}        cp -al {shlex.quote(ref)}/\"$item\" {shlex.quote(ckpt)}/\"$item\" 2>/dev/null || cp -r {shlex.quote(ref)}/\"$item\" {shlex.quote(ckpt)}/\"$item\"",
+        f"{indent}    fi",
+        f"{indent}done",
+        f"{indent}if [ ! -s {shlex.quote(ckpt)}/proxy/x509_proxy ] && [ -s {shlex.quote(ref)}/proxy/x509_proxy ]; then",
+        f"{indent}    mkdir -p {shlex.quote(ckpt)}/proxy && cp -f {shlex.quote(ref)}/proxy/x509_proxy {shlex.quote(ckpt)}/proxy/x509_proxy",
+        f"{indent}fi",
+    ]
+
+    if barista_sha and barista_sha != "HEAD":
+        b_url = f"{barista_web}/-/archive/{barista_sha}/barista-{barista_sha}.tar.gz"
+        lines.extend([
+            f"{indent}if [ ! -d {shlex.quote(ckpt)}/src ]; then",
+            f"{indent}    echo \"[bootstrap] fetching barista {barista_sha[:7]} from {b_url}\"",
+            f"{indent}    python3 -c 'import io, sys, tarfile, urllib.request; "
+            f"data = urllib.request.urlopen(sys.argv[1], timeout=120).read(); "
+            f"skip = (\"roasts/\", \"src/data/\", \"docs/\"); "
+            f"tf = tarfile.open(fileobj=io.BytesIO(data), mode=\"r:gz\"); "
+            f"members = []; "
+            f"["
+            f"(setattr(m, \"name\", m.name.split(\"/\", 1)[1]), members.append(m)) "
+            f"for m in tf.getmembers() "
+            f"if \"/\" in m.name and m.name.split(\"/\", 1)[1] and not m.name.split(\"/\", 1)[1].startswith(skip)"
+            f"]; "
+            f"tf.extractall(sys.argv[2], members=members)' {shlex.quote(b_url)} {shlex.quote(ckpt)}",
+            f"{indent}fi",
+        ])
+
+    if c4b_sha and c4b_sha != "HEAD":
+        c_url = f"{c4b_web}/-/archive/{c4b_sha}/coffea4bees-{c4b_sha}.tar.gz"
+        lines.extend([
+            f"{indent}if [ ! -d {shlex.quote(ckpt)}/coffea4bees/workflows ]; then",
+            f"{indent}    echo \"[bootstrap] fetching coffea4bees {c4b_sha[:7]} from {c_url}\"",
+            f"{indent}    mkdir -p {shlex.quote(ckpt)}/coffea4bees",
+            f"{indent}    python3 -c 'import io, sys, tarfile, urllib.request; "
+            f"data = urllib.request.urlopen(sys.argv[1], timeout=120).read(); "
+            f"skip = (\"jet_clustering/\", \"archive/\", \"metadata/weights/\", \"metadata/friends/\", \"analysis/trigger_emulator/data/\", \"hemisphere_mixing/\"); "
+            f"tf = tarfile.open(fileobj=io.BytesIO(data), mode=\"r:gz\"); "
+            f"members = []; "
+            f"["
+            f"(setattr(m, \"name\", m.name.split(\"/\", 1)[1]), members.append(m)) "
+            f"for m in tf.getmembers() "
+            f"if \"/\" in m.name and m.name.split(\"/\", 1)[1] and not m.name.split(\"/\", 1)[1].startswith(skip)"
+            f"]; "
+            f"tf.extractall(sys.argv[2], members=members)' {shlex.quote(c_url)} {shlex.quote(ckpt)}/coffea4bees",
+            f"{indent}fi",
+        ])
+
+    lines.append(
+        f"{indent}python3 -c 'import base64, io, sys, tarfile; "
+        f"tarfile.open(fileobj=io.BytesIO(base64.b64decode(sys.argv[1])), mode=\"r:gz\").extractall(sys.argv[2])' "
+        f"{shlex.quote(bundle_b64)} {shlex.quote(ckpt)}"
+    )
+    return "\n".join(lines)
+
+
 def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args, resume: bool, targets: str = "", host: str = "") -> None:
     host = host or step["host"]
     hc = host_cfg(cfg, host)
@@ -2362,6 +2457,8 @@ def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args
     else:
         orch_setup = "                  pip install --no-cache-dir --quiet snakemake-executor-plugin-cluster-generic fsspec fsspec-xrootd"
 
+    bootstrap_block = _nautilus_bootstrap_block(r, ckpt, ref)
+
     # 2. Build Job manifest
     manifest = textwrap.dedent(f"""\
         apiVersion: batch/v1
@@ -2387,12 +2484,13 @@ def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args
               - name: orchestrator
                 image: {orch_image}
                 imagePullPolicy: IfNotPresent
-                workingDir: {ckpt}
+                workingDir: /workspace
                 command: ["bash", "-c"]
                 args:
                 - |
                   set -e
                   echo "=== roast {r['id']} step {name} start $(date) on {host} ==="
+{bootstrap_block}
 {orch_setup}
                   mkdir -p /etc/grid-security && ln -sfn /workspace/shared/certificates /etc/grid-security/certificates
                   export X509_CERT_DIR=/etc/grid-security/certificates
