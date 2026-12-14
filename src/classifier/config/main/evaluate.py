@@ -74,8 +74,14 @@ class Main(SelectDevice, main.Main):
             if getattr(d, "_FriendTreeEvalDataset__chunks", [1])
         ]
         if not datasets:
-            logging.warning("No non-empty datasets to evaluate.")
-            return []
+            # Returning an empty result here only moved the failure: the caller indexes the
+            # result as a dict ("list indices must be integers or slices, not str"), and a split
+            # without a result has nothing for evaluate_combine to merge. Say what is wrong.
+            raise RuntimeError(
+                "No non-empty datasets to evaluate: the dataset options of this evaluation select "
+                "nothing (for a split evaluation, check eval_splits: e.g. an MC split of a "
+                "data-only evaluation)."
+            )
         dataset: EvalDatasetLike = reduce(op.add, datasets)
         logging.info(f"Initialized {len(datasets)} datasets in {datetime.now() - timer}, type={type(dataset)}")
         # initialize models
