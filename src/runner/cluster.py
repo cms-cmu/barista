@@ -184,9 +184,10 @@ def setup_lpc_condor_cluster(config_runner, tarball_path):
         },
         'env_extra': [
             'export PYTHONPATH=.:$PYTHONPATH',
-            f"export OMP_NUM_THREADS={config_runner['condor_cores']}",
-            f"export MKL_NUM_THREADS={config_runner['condor_cores']}",
-            f"export OPENBLAS_NUM_THREADS={config_runner['condor_cores']}",
+            'export OMP_NUM_THREADS=1',
+            'export MKL_NUM_THREADS=1',
+            'export OPENBLAS_NUM_THREADS=1',
+            'export NUMEXPR_NUM_THREADS=1',
         ],
     }
     if config_runner.get('worker_log_directory'):
@@ -371,9 +372,10 @@ def setup_lxplus_condor_cluster(config_runner, tarball_path, proxy_path=None):
         # Joined into the `/bin/sh -c` worker command: shell expansion works, condor $(macros) do not.
         'job_script_prologue': [
             'export PYTHONPATH=$PWD:$PYTHONPATH',
-            f"export OMP_NUM_THREADS={config_runner['condor_cores']}",
-            f"export MKL_NUM_THREADS={config_runner['condor_cores']}",
-            f"export OPENBLAS_NUM_THREADS={config_runner['condor_cores']}",
+            'export OMP_NUM_THREADS=1',
+            'export MKL_NUM_THREADS=1',
+            'export OPENBLAS_NUM_THREADS=1',
+            'export NUMEXPR_NUM_THREADS=1',
             'export XRD_RUNFORKHANDLER=1',
             'export MALLOC_TRIM_THRESHOLD_=0',
             'export X509_USER_PROXY=${X509_USER_PROXY:-$PWD/x509_proxy}',
@@ -439,6 +441,12 @@ def setup_slurm_cluster(config_runner):
         'walltime': config_runner.get('slurm_walltime', '08:00:00'),
         'queue': partition,
         'job_extra_directives': job_extra,
+        'job_script_prologue': [
+            'export OMP_NUM_THREADS=1',
+            'export MKL_NUM_THREADS=1',
+            'export OPENBLAS_NUM_THREADS=1',
+            'export NUMEXPR_NUM_THREADS=1',
+        ],
         'log_directory': log_dir,
         'python': worker_python,
         'scheduler_options': {'dashboard_address': f":{config_runner['dashboard_address']}"},
