@@ -4608,9 +4608,17 @@ def cmd_publish(args) -> None:
             upload_script = textwrap.dedent(f"""\
                 set -e
                 cd {rq(ck)}
+                [ -d .pixi/envs/default/bin ] && PATH="$PWD/.pixi/envs/default/bin:$PATH"
                 cat > index.html
                 {_xrd_auth('root://eosuser.cern.ch', *proxy_candidates())}
-                xrdcp -f -s index.html "root://eosuser.cern.ch/{eos_dir}/index.html"
+                if command -v xrdcp >/dev/null 2>&1; then
+                    xrdcp -f -s index.html "root://eosuser.cern.ch/{eos_dir}/index.html"
+                elif [ -x ./run_container ]; then
+                    ./run_container xrdcp -f -s index.html "root://eosuser.cern.ch/{eos_dir}/index.html"
+                else
+                    echo "xrdcp not found on $(hostname)" >&2
+                    exit 2
+                fi
             """)
             target_ssh = roast_ssh(cfg, r, pub_host)
             if _is_local(target_ssh):
