@@ -61,15 +61,24 @@ def _extract_year_eras(config: dict, common_path: str | None = None) -> dict[str
 
 
 def _eval_has_mc(config: dict, eval_wf_path: str | None = None) -> bool:
-    """Return True if the evaluate workflow loads MC datasets (accepts --mc-processes)."""
+    """Return True if the evaluate workflow loads MC datasets (accepts --mc-processes).
+
+    The workflow looked at is the one being run: the top-level ``eval_workflow`` if there is one,
+    else the ``eval_workflow`` of the nested per-model blocks (Phase D runs several models from
+    one config), else the file at ``eval_wf_path``. The nested blocks must not be consulted when
+    a top-level workflow exists: a full analysis config carries the SvB blocks during Phase C
+    too, and counting them gave the data-only FvT evaluation an ``MC`` split with nothing in it,
+    which fails.
+    """
     import os
     import yaml
 
     wfs = [config.get("eval_workflow")]
-    for val in config.values():
-        if isinstance(val, dict) and isinstance(val.get("eval_workflow"), dict):
-            wfs.append(val["eval_workflow"])
     wfs = [w for w in wfs if isinstance(w, dict)]
+    if not wfs:
+        for val in config.values():
+            if isinstance(val, dict) and isinstance(val.get("eval_workflow"), dict):
+                wfs.append(val["eval_workflow"])
     if not wfs and eval_wf_path and os.path.exists(eval_wf_path):
         try:
             with open(eval_wf_path) as f:
