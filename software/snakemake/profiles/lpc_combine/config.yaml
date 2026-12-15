@@ -1,6 +1,6 @@
 # Snakemake profile for CMS Combine workflows on FNAL LPC.
-# Extends lpc profile with cluster-generic executor that submits rules to HTCondor
-# via submit_wrapper.py (only combine-eligible rules go to the grid; others run locally).
+# Extends lpc profile with cluster-generic executor that submits long Combine rules
+# to HTCondor via submit_wrapper.py while capping local login-node rules via local_slots.
 software-deployment-method:
   - apptainer
 apptainer-args: "-B /cvmfs -B /cvmfs/grid.cern.ch/etc/grid-security:/etc/grid-security -B /uscmst1b_scratch -B /uscms_data -B software/combine/apptainer_env.sh:/srv/apptainer_env.sh --env BASH_ENV=/srv/apptainer_env.sh --env ENV=/srv/apptainer_env.sh"
@@ -8,8 +8,29 @@ executor: cluster-generic
 cluster-generic-submit-cmd: "python software/snakemake/scripts/submit_wrapper.py"
 cluster-generic-status-cmd: "python software/snakemake/scripts/status_wrapper.py"
 cluster-generic-cancel-cmd: "condor_rm"
+resources:
+  - "local_slots=4"
 default-resources:
   - "tmpdir='/tmp'"
   - "mem_mb=4000"
+  - "local_slots=1"
 latency-wait: 60
 jobs: 30
+
+set-resources:
+  likelihood_scan_snapshot:
+    local_slots: 0
+  likelihood_scan_chunk:
+    local_slots: 0
+  impacts_initial_fit:
+    local_slots: 0
+  impacts_do_fits:
+    local_slots: 0
+  gof_data:
+    local_slots: 0
+  gof_toys_chunk:
+    local_slots: 0
+  fit_diagnostics_bonly:
+    local_slots: 0
+  fit_diagnostics_sb:
+    local_slots: 0

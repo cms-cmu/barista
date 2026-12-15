@@ -109,7 +109,7 @@ class TestSubmitWrapper(unittest.TestCase):
         self.assertEqual(submit_wrapper.get_output_base_dir(job_props_out), "output/v4/HH4b")
 
     def test_format_template(self):
-        template = "run --input {input} --output {output} --sig {params.signallabel}"
+        template = "run --input {input} --output {output} --sig {params.signallabel} ${{VAR:-0}} awk '{{print $1}}'"
         job_props = {
             "rule": "test_rule",
             "input": ["in.root"],
@@ -120,7 +120,29 @@ class TestSubmitWrapper(unittest.TestCase):
             "threads": 1
         }
         res = submit_wrapper.format_template(template, job_props)
-        self.assertEqual(res, "run --input in.root --output out.root --sig ggHH")
+        self.assertEqual(res, "run --input in.root --output out.root --sig ggHH ${VAR:-0} awk '{print $1}'")
+
+    def test_extract_rule_shell_from_combine_smk(self):
+        for rule_name in submit_wrapper.CONDOR_ELIGIBLE_RULES:
+            shell = submit_wrapper.extract_rule_shell(rule_name)
+            self.assertIsNotNone(shell, f"Missing shell block for {rule_name}")
+            self.assertTrue(len(shell) > 0)
+
+        impacts_shell = submit_wrapper.extract_rule_shell("impacts_do_fits")
+        self.assertIn("{params.asimov_opt}", impacts_shell)
+        self.assertIn("{output.fits_dir}", impacts_shell)
+
+        gof_shell = submit_wrapper.extract_rule_shell("gof_toys_chunk")
+        self.assertIn("stat_only", gof_shell)
+
+    def test_get_condor_rules(self):
+        rules = submit_wrapper.get_condor_rules({"combine_condor_rules": "limits,significance"})
+        self.assertIn("impacts_do_fits", rules)
+        self.assertIn("limits", rules)
+        self.assertIn("significance", rules)
+        self.assertNotIn("workspace", submit_wrapper.CONDOR_ELIGIBLE_RULES)
+        self.assertNotIn("gof", submit_wrapper.CONDOR_ELIGIBLE_RULES)
+        self.assertNotIn("likelihood_scan", submit_wrapper.CONDOR_ELIGIBLE_RULES)
 
 
 if __name__ == "__main__":
