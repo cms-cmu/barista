@@ -2186,9 +2186,8 @@ def _run_script(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, extra: st
     # --config roast_id: resolves {roast_id} placeholders in the config (helpers/common.smk), e.g. run-scoped EOS paths
     # --jobs as well as --cores: hosts whose run_container injects a remote-executor snakemake profile
     # (falcon: software/snakemake/profiles/falcon, executor slurm) refuse to run without --jobs N.
-    # Targets go BEFORE the options: `--config` takes every argument after it, so a target
-    # appended after `--config roast_id=...` is parsed as a malformed name=value entry and
-    # snakemake exits ("Config entries have to be defined as name=value pairs").
+    # On cmslpc, omit --jobs so lpc_combine's profile (jobs: 30 + local_slots=4) is not capped at 4.
+    jobs_flag = "" if step["host"] == "cmslpc" else f" --jobs {cores}"
     tgts = " ".join(t for t in (step.get("targets") or "", targets or "") if t)
     # --config carries what the captured YAML deliberately does not know: which run this is
     # (from the manifest) and whose production area to write into (from ~/.config/roast/config.json).
@@ -2196,7 +2195,7 @@ def _run_script(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, extra: st
     settings = "".join(f" {k}={shlex.quote(v)}" for k, v in sorted(user_paths(cfg, r).items()))
     settings += train_host_setting(r)
     base = (f"./run_container snakemake -s {shlex.quote(smk)} {tgts + ' ' if tgts else ''}--configfile {configfile} "
-            f"--cores {cores} --jobs {cores} --printshellcmds --config roast_id={r['id']}{settings}")
+            f"--cores {cores}{jobs_flag} --printshellcmds --config roast_id={r['id']}{settings}")
     if step.get("extra"):
         base += f" {step['extra']}"
     if extra:
