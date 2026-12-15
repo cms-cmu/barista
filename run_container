@@ -1288,10 +1288,12 @@ run_snakemake() {
         local AUTO_PROFILE="${PROFILE_DIR}/${CLUSTER_PROFILE}"
         local IS_COMBINE=false
         for arg in "${ARGS[@]}"; do
-            if [[ "$arg" == *combine.smk* || "$arg" == *stat_analysis* || "$arg" == *Snakefile_combine* ]]; then
-                IS_COMBINE=true
-                break
-            fi
+            case "$arg" in
+                *combine.smk*|*stat_analysis*|*Snakefile_combine*|*Snakefile_PhaseF*|*Snakefile_bkg_syst_F*|*Snakefile_full_syst*)
+                    IS_COMBINE=true
+                    break
+                    ;;
+            esac
         done
         if $IS_COMBINE && [ -d "${PROFILE_DIR}/${CLUSTER_PROFILE}_combine" ]; then
             AUTO_PROFILE="${PROFILE_DIR}/${CLUSTER_PROFILE}_combine"
