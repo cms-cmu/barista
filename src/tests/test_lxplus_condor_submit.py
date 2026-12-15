@@ -62,6 +62,30 @@ class TestLxplusCondorSubmit(unittest.TestCase):
         self.assertNotIn("requirements", jdl)
         self.assertIn('+JobFlavour = "microcentury"', jdl)
 
+    def test_explicit_zero_gpus_makes_a_cpu_job(self):
+        # --set-resources evaluate_split:request_gpus=0: still an HTCondor job, on a CPU slot
+        res = {"request_gpus": 0, "gres": "mps:25", "mem_mb": 24000, "runtime": 480}
+        self.assertEqual(mod.explicit_gpus(res), 0)
+        self.assertEqual(mod.job_gpus(res), 0)
+        self.assertTrue(mod.should_submit("evaluate_split", res, {}))
+        jdl = mod.build_jdl("/tmp/job.sh", "evaluate_split", 7, 8, res, mod.job_gpus(res), workdir="/work")
+        self.assertNotIn("request_gpus", jdl)
+        self.assertNotIn("GPUs_DeviceName", jdl)
+        self.assertIn("request_cpus = 8", jdl)
+        self.assertIn("request_memory = 24000MB", jdl)
+
+    def test_gpu_rules_keep_their_gpu_by_default(self):
+        self.assertIsNone(mod.explicit_gpus({"gres": "mps:25"}))
+        self.assertEqual(mod.job_gpus({"gres": "mps:25"}), 1)        # a share of a GPU: one GPU
+        self.assertEqual(mod.job_gpus({"gres": "gpu:2"}), 2)
+        self.assertEqual(mod.job_gpus({}), 1)                        # in the GPU rule list, no resource
+        self.assertEqual(mod.job_gpus({"gpus": 2}), 2)
+        self.assertEqual(mod.job_gpus({"request_gpus": "x", "gres": "mps:25"}), 1)   # unreadable: as before
+        self.assertEqual(mod.explicit_gpus({"request_gpus": -1}), 0)
+
+    def test_a_cpu_rule_outside_the_list_still_runs_locally(self):
+        self.assertFalse(mod.should_submit("plot_weights", {"request_gpus": 0}, {}))
+
     def test_read_job_properties_fallback(self):
         props = {"rule": "train", "jobid": 5, "threads": 8, "resources": {"gres": "mps:50", "runtime": 480}, "config": {}}
         with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False) as f:
