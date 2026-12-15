@@ -5,12 +5,12 @@
   "created": "2026-12-14 14:02:24",
   "owner": "Alejandro Gomez",
   "barista": {
-    "sha": "b517f2cecd9b419c4a1632cebf858d925cab7f1e",
+    "sha": "e0a96b0ff5c19b3ebd1129aea42c377ca45cb4f3",
     "origin": "ssh://git@gitlab.cern.ch:7999/cms-cmu/barista.git",
     "web": "https://gitlab.cern.ch/cms-cmu/barista"
   },
   "coffea4bees": {
-    "sha": "ef1ae67ee5010122bade8c3159af17aabfc4d393",
+    "sha": "07b9a9ffca53f54bbd3c988fafadcf2a742254d8",
     "origin": "ssh://git@gitlab.cern.ch:7999/cms-cmu/coffea4bees.git",
     "web": "https://gitlab.cern.ch/cms-cmu/coffea4bees"
   },
@@ -242,6 +242,32 @@
           "window": "ttHbb_stat_only_sob100_b517f2c-ef1ae67_F",
           "ssh": "algomez@cmslpc374.fnal.gov",
           "config_sha256": "3f0faf7fda94"
+        },
+        {
+          "ts": "2026-12-15 17:32:57",
+          "cores": 4,
+          "extra": "-n",
+          "user_extra": "",
+          "targets": "",
+          "dry_run": true,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_stat_only_sob100_b517f2c-ef1ae67_F",
+          "ssh": "algomez@cmslpc353.fnal.gov",
+          "config_sha256": "3f0faf7fda94"
+        },
+        {
+          "ts": "2026-12-15 17:35:43",
+          "cores": 4,
+          "extra": "",
+          "user_extra": "",
+          "targets": "",
+          "dry_run": false,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_stat_only_sob100_b517f2c-ef1ae67_F",
+          "ssh": "algomez@cmslpc353.fnal.gov",
+          "config_sha256": "3f0faf7fda94"
         }
       ]
     }
@@ -249,8 +275,8 @@
   "hosts": {
     "cmslpc": {
       "checkout": "/uscms_data/d3/algomez/ttHbb/prod/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67/barista",
-      "ssh": "algomez@cmslpc374.fnal.gov",
-      "checked_out": "2026-12-14 14:03:09"
+      "ssh": "algomez@cmslpc353.fnal.gov",
+      "checked_out": "2026-12-15 17:31:45"
     },
     "gcp": {
       "checkout": "/workspace/users/algomez/prod/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67/barista",
@@ -260,7 +286,7 @@
   "publish": {
     "eos": "/eos/user/a/algomez/www/ttHbb/prod/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67",
     "url": "https://plotsalgomez.webtest.cern.ch/ttHbb/prod/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67/",
-    "ts": "2026-12-15 00:26:44",
+    "ts": "2026-12-15 18:38:03",
     "ok": true,
     "pages": [
       "logs/B_rulegraph.svg",
@@ -273,25 +299,6 @@
       "logs/D_summary.txt",
       "logs/F_rulegraph.svg",
       "logs/F_summary.txt",
-      "output/ttHbb/PhaseB_1_computeJCM/JCM_2024_v2/index.html",
-      "output/ttHbb/PhaseB_1_computeJCM/cutflow_NoJCM.html",
-      "output/ttHbb/PhaseB_1_computeJCM/cutflow_wJCM.html",
-      "output/ttHbb/PhaseB_1_computeJCM/plots_wJCM/index.html",
-      "output/ttHbb/PhaseC_4_FvT_closure/cutflow_FvT_closure.html",
-      "output/ttHbb/PhaseC_4_FvT_closure/plots_FvT_closure/index.html",
-      "output/ttHbb/PhaseC_4_FvT_closure/plots_ttbar3b_MC_vs_d3/index.html",
-      "output/ttHbb/PhaseC_4_FvT_closure/plots_ttbar_MC_vs_d3/index.html",
-      "output/ttHbb/PhaseC_4_FvT_closure/ttbar_MC_vs_d3_cutflow.html",
-      "output/ttHbb/PhaseC_FvT/plots/analyze/index.html",
-      "output/ttHbb/PhaseC_FvT/plots/index.html",
-      "output/ttHbb/PhaseC_FvT/training_summary.html",
-      "output/ttHbb/PhaseC_FvT/yields.html",
-      "output/ttHbb/PhaseD_SvB/plots/analyze/index.html",
-      "output/ttHbb/PhaseD_SvB/plots/index.html",
-      "output/ttHbb/PhaseD_SvB/yields.html",
-      "output/ttHbb/PhaseD_SvB_MA/plots/analyze/index.html",
-      "output/ttHbb/PhaseD_SvB_MA/plots/index.html",
-      "output/ttHbb/PhaseD_SvB_MA/yields.html",
       "output/ttHbb/PhaseF_1_analysis/cutflow_crosscheck_ttHbb_stat_only_sob100.html",
       "output/ttHbb/PhaseF_1_analysis/cutflow_ttHbb_stat_only_sob100.html",
       "output/ttHbb/PhaseF_1_analysis/plots_ttHbb_stat_only_sob100/index.html",
@@ -389,13 +396,48 @@
       "event": "archive",
       "host": "cmslpc",
       "ok": true
+    },
+    {
+      "ts": "2026-12-15 17:31:44",
+      "event": "repin",
+      "host": "cmslpc",
+      "node": "cmslpc353.fnal.gov"
+    },
+    {
+      "ts": "2026-12-15 17:31:45",
+      "event": "checkout",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-15 17:32:57",
+      "event": "submit",
+      "step": "F",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-15 17:35:43",
+      "event": "submit",
+      "step": "F",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-15 18:38:03",
+      "event": "publish",
+      "host": "cmslpc",
+      "ok": true
+    },
+    {
+      "ts": "2026-12-15 18:38:14",
+      "event": "archive",
+      "host": "cmslpc",
+      "ok": true
     }
   ],
-  "notes": "",
+  "notes": "Patched Phase F with coffea4bees@07b9a9f (Bkg4b_from_d3) and barista@e0a96b0.",
   "category": "",
   "archive": {
     "eos": "root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67",
-    "ts": "2026-12-15 00:26:56",
+    "ts": "2026-12-15 18:38:14",
     "ok": true
   }
 }
