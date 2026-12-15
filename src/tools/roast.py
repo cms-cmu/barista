@@ -1466,7 +1466,7 @@ def _phase_host(args, ph: str, host: str) -> str:
     """Where a phase runs: its host in the workflow registry, unless a `roast new` flag moves it."""
     if getattr(args, "lxplus", False) and host in ("cmslpc", "falcon"):
         # CERN lxplus runs the whole chain: processors on HTCondor through dask_lxplus, and the
-        # GPU rules of the classifier phases as HTCondor GPU jobs (run_container picks the
+        # classifier rules of phases C/D as HTCondor jobs, trainings on GPUs (run_container picks the
         # lxplus / lxplus_gpu snakemake profile per Snakefile)
         host = "lxplus"
     elif getattr(args, "delta", False) and host == "falcon":
@@ -2186,9 +2186,8 @@ def _run_script(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, extra: st
     # --config roast_id: resolves {roast_id} placeholders in the config (helpers/common.smk), e.g. run-scoped EOS paths
     # --jobs as well as --cores: hosts whose run_container injects a remote-executor snakemake profile
     # (falcon: software/snakemake/profiles/falcon, executor slurm) refuse to run without --jobs N.
-    # Targets go BEFORE the options: `--config` takes every argument after it, so a target
-    # appended after `--config roast_id=...` is parsed as a malformed name=value entry and
-    # snakemake exits ("Config entries have to be defined as name=value pairs").
+    # On cmslpc, omit --jobs so lpc_combine's profile (jobs: 30 + local_slots=4) is not capped at 4.
+    jobs_flag = "" if step["host"] == "cmslpc" else f" --jobs {cores}"
     tgts = " ".join(t for t in (step.get("targets") or "", targets or "") if t)
     # --config carries what the captured YAML deliberately does not know: which run this is
     # (from the manifest) and whose production area to write into (from ~/.config/roast/config.json).
@@ -2196,7 +2195,7 @@ def _run_script(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, extra: st
     settings = "".join(f" {k}={shlex.quote(v)}" for k, v in sorted(user_paths(cfg, r).items()))
     settings += train_host_setting(r)
     base = (f"./run_container snakemake -s {shlex.quote(smk)} {tgts + ' ' if tgts else ''}--configfile {configfile} "
-            f"--cores {cores} --jobs {cores} --printshellcmds --config roast_id={r['id']}{settings}")
+            f"--cores {cores}{jobs_flag} --printshellcmds --config roast_id={r['id']}{settings}")
     if step.get("extra"):
         base += f" {step['extra']}"
     if extra:
@@ -3804,7 +3803,7 @@ def cmd_resume(args) -> None:
 # lxplus queue of a roast, as CONDOR|<step>|<scheduler or "gpu">|<JobStatus>|<count> lines.
 # Two kinds of job belong to a roast there: the dask workers of its processor rules, recognised as
 # on cmslpc by the scheduler address in their arguments (the step log names the scheduler it
-# started), and the GPU jobs of its classifier rules (software/snakemake/scripts/
+# started), and the jobs of its classifier rules, on GPU or CPU slots (software/snakemake/scripts/
 # lxplus_condor_submit.py), which run from the checkout (Iwd) and whose cluster id is in the step
 # log. Anything else in the user's queue (lxplus is also where people run unrelated jobs) is none
 # of this roast's business and is left out, where cmslpc reports it as "a roast this checkout
@@ -3892,14 +3891,14 @@ def _condor_row(groups: list[dict]) -> str:
     for g in groups:
         states = by_sched.setdefault(g["sched"], {})
         state = CONDOR_STATES.get(g["state"], g["state"])
-        # summed: lxplus reports its GPU jobs one cluster at a time, all under the name "gpu"
+        # summed: lxplus reports its rule jobs one cluster at a time, all under the name "gpu"
         states[state] = states.get(state, 0) + int(g["n"] or 0)
     out = []
     for sched, states in sorted(by_sched.items()):
         total = sum(states.values())
         detail = ", ".join(f"{v} {k}" for k, v in sorted(states.items(), key=lambda kv: -kv[1]))
-        if sched == "gpu":      # the classifier rules of an lxplus roast, one HTCondor GPU job each
-            word = "GPU job " if total == 1 else "GPU jobs"
+        if sched == "gpu":      # the classifier rules of an lxplus roast, one HTCondor job each (GPU or CPU)
+            word = "rule job " if total == 1 else "rule jobs"
         else:
             word = "worker " if total == 1 else "workers"
         body = f"{total:>5d} {word}"
@@ -6295,7 +6294,7 @@ def main(argv=None) -> None:
                                                         "trainings and evaluations on ORCHARD (implies --train-on and "
                                                         "--eval-on orchard; give --train-on/--eval-on delta for Delta)")
     s.add_argument("--lxplus", action="store_true", help="run every phase on CERN lxplus instead of cmslpc and Falcon: "
-                                                        "processors on HTCondor (dask_lxplus), GPU rules as HTCondor GPU jobs")
+                                                        "processors on HTCondor (dask_lxplus), classifier rules as HTCondor jobs (trainings on GPUs)")
     s.add_argument("--analysis", help="analysis channel for CERNBox web prod (e.g. HH4b, ttHbb, HH4b_lowpt; default: auto-detected, fallback HH4b)")
     s.add_argument("--no-validate", action="store_true", help="skip automatic preflight configuration validation")
     s.add_argument("--strict", action="store_true", help="treat configuration validation warnings as fatal errors")

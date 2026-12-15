@@ -124,6 +124,78 @@ On every `submit`, `roast` captures `snakemake --rulegraph | dot -Tsvg` into `lo
 
 ---
 
+A roast can run entirely on lxplus, with no account at LPC or CMU: the processor phases use
+CERN HTCondor through `dask_lxplus`, and the classifier rules of phases C and D are submitted as
+HTCondor jobs: the trainings on GPU nodes, the evaluations on ordinary CPU slots (they take
+minutes there, and CPU slots do not have the hours-long GPU queue). `run_container` picks the `lxplus` or `lxplus_gpu` Snakemake
+profile per Snakefile, so nothing in the workflow config changes.
+
+```bash
+# once (from the barista tree on lxplus: it becomes the reference tree)
+bin/roast init --lxplus-user <cern-user> --cern-user <cern-user> --owner "Your Name" \
+               --eos-path "/eos/cms/store/group/<your area>/{analysis}_prod"
+./run_container lxplus-setup            # once per reference tree: EOS scratch, interim dask_lxplus
+
+bin/roast new --config coffea4bees/workflows/config/<config>.yml --phases B,C,D,F --lxplus
+bin/roast checkout <id>                 # lands on one lxplusNNN, which the roast remembers
+bin/roast submit <id> --step B          # as on any other host
+```
+
+`--lxplus` moves every phase that the workflow registry puts on cmslpc or falcon to lxplus. For a
+workflow without phases, name the host in `--step lxplus:<snakefile>`. Everything else (`status`,
+`log`, `attach`, `resume`, `publish`, `archive`, `clean`, `rm`) works as on the other hosts; with
+only lxplus set up, `roast proxy` creates the grid proxy there.
+
+What `roast init --lxplus-user` writes, and what to check in `~/.config/roast/config.json`:
+
+* `hosts.lxplus.ssh` is the `lxplus.cern.ch` alias. As with the LPC gateway, each roast is pinned
+  to the node its checkout lands on. `--lxplus-node lxplus954` pins every roast to one node.
+* `hosts.lxplus.prod_root` (default `/afs/cern.ch/work/<x>/<user>/{analysis}/prod`, change the
+  base with `--lxplus-work`) must be visible from every lxplus node: AFS or EOS, never `/tmp`.
+  A checkout is about 1 GB; the AFS work quota is what limits how many roasts you can keep, so
+  `roast clean` finished ones.
+* `hosts.lxplus.reference` is the barista clone that checkouts are cloned from (default: the tree
+  `init` is run from).
+* `hosts.lxplus.env` is exported by every step: the Snakemake and pixi caches go to `/tmp` (the
+  AFS home quota is small), and `BARISTA_LXPLUS_SITE` points at the interim `dask_lxplus` that
+  `lxplus-setup` installs (`--lxplus-site` if yours is elsewhere).
+* `eos.url` / `eos.path` are where `{eos_prod}` and `roast archive` write: with `--lxplus-user`
+  alone the server is `root://eoscms.cern.ch`, and the path is yours to give (`--eos-path`).
+
+What roast does differently there, and why:
+
+* **Kerberos instead of ssh keys.** Every connection delegates your ticket (`kinit` first when you
+  run roast from a laptop), because the roast lives on AFS and a login without a ticket cannot
+  read it.
+* **Its own tmux server.** lxplus kills every process of a login session when the session ends.
+  The roast sessions therefore live in a separate tmux server (`tmux -L roast`), started in a
+  systemd user scope with its own AFS token, which survives a logout. Use `roast attach`, or
+  `tmux -L roast attach` on the node; a plain `tmux ls` does not show them.
+* **Credentials have to be refreshed.** A Kerberos ticket lasts about a day. `roast status` (and
+  `submit`, `resume`) pass your current ticket to the node and renew the AFS token of the running
+  roast, so look at a long step at least once a day from a session with a fresh ticket. `submit`
+  warns when the ticket on the node has less than 12 hours left.
+* **The dask scheduler port is checked at checkout.** Workers reach the scheduler on port 8786 of
+  the node the roast is pinned to. Some nodes block that port for the batch system, and on a
+  shared node it can be taken by someone else's scheduler. `checkout` tests the node with a probe
+  job (1-3 minutes) and moves the roast to another node of the pool if needed;
+  `--no-port-check` skips the test.
+* **`status` shows only this roast's jobs**: the dask workers of its scheduler and the jobs of its
+  classifier rules ("rule jobs").
+  Other jobs you have in the CERN queue are not listed.
+* **pixi environments.** With pixi's `detached-environments` (useful on AFS) each checkout gets its
+  own Snakemake environment, over a GB, outside the roast directory. `clean` and `rm` remove it
+  together with the checkout.
+
+### GPU training and evaluation on CMU ORCHARD
+
+The classifier trainings and evaluations of a roast can run on the CMU ORCHARD H100s while the rest
+of every step stays on its usual host. A nominal Run-3 2025 FvT trains in 2 h 08 min there, against
+3 h 10 min on a falcon MPS share. How it works, and the cluster itself:
+[Classifier training on the CMU ORCHARD cluster](../software/orchard.md).
+
+```bash
+# trainings (and evaluations) on ORCHARD, the rest of C/D on falcon
 ## Compute targets
 
 Default phase-to-host mapping from [workflows.yml](../../coffea4bees/workflows/workflows.yml):
