@@ -182,7 +182,13 @@ def setup_lpc_condor_cluster(config_runner, tarball_path):
             'leave_in_queue': 'False',
             'periodic_remove': '(JobStatus == 5 && (CurrentTime - EnteredCurrentStatus) > 300)'
         },
-        'env_extra': ['export PYTHONPATH=.:$PYTHONPATH'],
+        'env_extra': [
+            'export PYTHONPATH=.:$PYTHONPATH',
+            'export OMP_NUM_THREADS=1',
+            'export MKL_NUM_THREADS=1',
+            'export OPENBLAS_NUM_THREADS=1',
+            'export NUMEXPR_NUM_THREADS=1',
+        ],
     }
     if config_runner.get('worker_log_directory'):
         cluster_args['log_directory'] = config_runner['worker_log_directory']
@@ -366,6 +372,10 @@ def setup_lxplus_condor_cluster(config_runner, tarball_path, proxy_path=None):
         # Joined into the `/bin/sh -c` worker command: shell expansion works, condor $(macros) do not.
         'job_script_prologue': [
             'export PYTHONPATH=$PWD:$PYTHONPATH',
+            'export OMP_NUM_THREADS=1',
+            'export MKL_NUM_THREADS=1',
+            'export OPENBLAS_NUM_THREADS=1',
+            'export NUMEXPR_NUM_THREADS=1',
             'export XRD_RUNFORKHANDLER=1',
             'export MALLOC_TRIM_THRESHOLD_=0',
             'export X509_USER_PROXY=${X509_USER_PROXY:-$PWD/x509_proxy}',
@@ -431,6 +441,12 @@ def setup_slurm_cluster(config_runner):
         'walltime': config_runner.get('slurm_walltime', '08:00:00'),
         'queue': partition,
         'job_extra_directives': job_extra,
+        'job_script_prologue': [
+            'export OMP_NUM_THREADS=1',
+            'export MKL_NUM_THREADS=1',
+            'export OPENBLAS_NUM_THREADS=1',
+            'export NUMEXPR_NUM_THREADS=1',
+        ],
         'log_directory': log_dir,
         'python': worker_python,
         'scheduler_options': {'dashboard_address': f":{config_runner['dashboard_address']}"},

@@ -1,44 +1,44 @@
 # Generic Classifier Training Workflow
 
-A single Snakemake workflow for training, evaluating, and analyzing HCR classifiers.
-Each model is described by a `workflow_config.yml` file — no edits to the Snakefile needed.
+A single Snakemake workflow ([`Snakefile`](Snakefile)) for training, evaluating, and analyzing HCR classifiers (FvT, SvB, MvD). Each model is described by a `workflow_config.yml` file — no edits to the Snakefile needed.
+
+For CLI details, task protocols, and backend profiles, see [the Classifier Guide](../../../docs/guides/classifier.md).
 
 ## DAG
 
+```text
+train ──► yields       (local, HTML/JSON event yields & ratios)
+      ──► analyze      (CPU, HCR.LossROC plots & metrics)
+      ──► evaluate     (GPU, friend trees; or evaluate_split_wf ─► evaluate_split ─► evaluate_combine)
+      ──► plot_inputs_raw      (CPU, optional: plot_inputs: true)
+      ──► plot_inputs_dataprep (CPU, optional: plot_inputs: true)
+      ──► plot_weights         (CPU, optional: plot_weights: true)
+          └──► classifier_gallery (local, HTML gallery of enabled plots)
 ```
-train → evaluate        (GPU, ~4h)
-      → analyze         (CPU, ~1h)
-      → plot_inputs_raw      (CPU, optional)
-      → plot_inputs_dataprep (CPU, optional)
-      → plot_weights         (CPU, optional)
-```
 
-`analyze` and `evaluate` run in parallel after `train` completes.
-`plot_inputs_*` and `plot_weights` rules are only scheduled when `plot_inputs: true` or `plot_weights: true` respectively in the config.
+- `analyze`, `yields`, and `evaluate` run in parallel after `train` completes.
+- By default (`eval_splits` auto-enabled for non-test runs unless `eval_splits: false`), evaluation is split by year/era and MC (`evaluate_split_wf` → `evaluate_split` → `evaluate_combine`) and merged into `<output>/result.json`.
 
-## How to run
+## How to Run
 
-From the barista root directory:
+From the `barista/` root directory (inside a `tmux` session for long runs):
 
 ```bash
-## open a tmux session
-./run_container snakemake \
-    --snakefile src/classifier/workflow/Snakefile \
-    --configfile <path/to/workflow_config.yml> 
-    --cores 1 \
-    ## --logger snkmt # optional: if you want a dashboard
-```
-
-Dry-run to preview the DAG without executing:
-
-```bash
+# Dry-run to preview the DAG
 ./run_container snakemake \
     --snakefile src/classifier/workflow/Snakefile \
     --configfile <path/to/workflow_config.yml> \
     -np
+
+# Run locally (1 core) or with a cluster profile (falcon, bridges2, lxplus_gpu, delta)
+./run_container snakemake \
+    --profile software/snakemake/profiles/<profile> \
+    --snakefile src/classifier/workflow/Snakefile \
+    --configfile <path/to/workflow_config.yml> \
+    --jobs 5
 ```
 
-Run a single rule (e.g. only train):
+Run a single target (e.g., training only):
 
 ```bash
 ./run_container snakemake \
@@ -48,27 +48,19 @@ Run a single rule (e.g. only train):
     output/my_model/train.done
 ```
 
-If you want to see the dashboard, add `--logger snkmt` to the above commands and then outside your tmux session, run:
+For the `snkmt` dashboard, add `--logger snkmt` to the Snakemake command and run `pixi run snkmt console` in another terminal.
 
-```bash
-pixi run snkmt console
-```
+## Config File Schema
 
-## Config file schema
-
-Each `workflow_config.yml` describes one model. The `{eos_base}` and `{label}` placeholders
-are resolved by the Snakefile and can be used in `output_dir`, `model`, `friend`,
-`train_template`, and `eval_template`.
-
-Example:
+`{eos_base}` and `{label}` placeholders are resolved by the Snakefile in `output_dir`, `model`, `friend`, `train_template`, and `eval_template`:
 
 ```yaml
 # Paths
-eos_base:  "root://cmseos.fnal.gov//store/user/algomez/XX4b/2024_v2"
-plot_base: "root://eosuser.cern.ch//eos/user/a/algomez/www/HH4b/classifier_plots"
+eos_base:  "root://cmseos.fnal.gov//store/user/<user>/XX4b/2024_v2"
+plot_base: "root://eosuser.cern.ch//eos/user/<u_initial>/<user>/www/HH4b/classifier_plots"
 
 # Workflow settings
-classifier_config_paths: coffea4bees   # passed as CLASSIFIER_CONFIG_PATHS env var to pyml.py
+classifier_config_paths: coffea4bees   # passed as CLASSIFIER_CONFIG_PATHS to python -m src.classifier.task.main
 wfs_base: coffea4bees/classifier/config/workflows/HH4b_2024_v2_lowpt/FvT
                                        # directory containing train.yml, evaluate.yml, and ../common.yml
 label: lowpt_FvT                       # identifies this run; used in output paths and plot directories
@@ -82,23 +74,22 @@ plot_weights: true  # set to false (or omit) to skip plot_weights event diagnost
 model:  "{eos_base}/classifier/{label}"
 friend: "{eos_base}/friend/{label}"
 
-# Template strings passed to: ./src/pyml.py template "{<template>}" train.yml / evaluate.yml
+# Template strings passed to: python -m src.classifier.task.main template "{<template>}" train.yml / evaluate.yml
 train_template: "model: {eos_base}/classifier/{label}"
 eval_template:  "model: {eos_base}/classifier/{label}, FvT: {eos_base}/friend/{label}"
 
-# Path to classifier inputs JSON (only needed when plot_inputs: true)
-metadata: "coffea4bees/metadata/datasets_HH4b_Run2/2024_v2/classifier_inputs_lowpt_wlowptJCM.json@@HCR_input_lowpt"
+# Path to classifier inputs JSON (needed when plot_inputs: true or plot_weights: true)
+metadata: "coffea4bees/metadata/datasets/classifier_inputs_lowpt_wlowptJCM.json@@HCR_input_lowpt"
 ```
 
-Plots are written to `{plot_base}/{DATE}_{label}/analyze`, `.../inputs_raw`, and `.../inputs_dataprep`.
-To keep outputs from a separate run, change `label` (and optionally `output_dir`).
+When `plot_base` is a local path (not `root://`), plots are written to `{plot_base}/{DATE}_{label}/`; otherwise they are written to `{output_dir}/plots/`.
 
-### Required keys
+### Required Keys
 
 | Key | Description |
 | --- | --- |
 | `eos_base` | Base EOS path for model inputs/outputs |
-| `plot_base` | Base EOS path for plots |
+| `plot_base` | Base path for plots (local path or EOS URL) |
 | `label` | Short identifier for this run (used in output paths and plot dirs) |
 | `classifier_config_paths` | Value for `CLASSIFIER_CONFIG_PATHS` env var |
 | `wfs_base` | Directory with `train.yml`, `evaluate.yml`, and `../common.yml` |
@@ -107,43 +98,30 @@ To keep outputs from a separate run, change `label` (and optionally `output_dir`
 | `train_template` | Template string for training |
 | `eval_template` | Template string for evaluation |
 
-### Optional keys
+### Optional Keys
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `plot_inputs` | `false` | Whether to run input feature plots after training |
-| `plot_weights` | `false` | Whether to run event weight diagnostic plotting and summary |
-| `metadata` | `""` | Classifier inputs JSON path, required when `plot_inputs: true` or `plot_weights: true` |
-| `friend` | — | Friend tree path (used in templates, not directly by the Snakefile) |
+| `evaluate` | `true` | Set to `false` to skip evaluation |
+| `eval_splits` | auto | Split evaluation by year/era + MC (`false` disables) |
+| `plot_inputs` | `false` | Whether to run `plot_inputs_raw` and `plot_inputs_dataprep` |
+| `plot_weights` | `false` | Whether to run `plot_weights` event weight diagnostics |
+| `metadata` | `""` | Classifier inputs JSON path (required when `plot_inputs` or `plot_weights` is `true`) |
+| `friend` | `""` | Friend tree path (used in templates and `plot_weights`) |
+| `yields_ratio` | `[]` | Ratio expressions passed to `yields_report.py` |
+| `train_host` / `eval_host` | `""` | Offload GPU rules to `orchard` or `delta` (with `orchard:` / `delta:` config block) |
+| `gpu_gres` / `gpu_qos` / `gpu_mem` / `gpu_partition` | `mps:25` / `light` / `24000` / `work` | Slurm GPU resource overrides for `train` and `evaluate*` |
 
-## Example configs
-
-Ready-to-use configs live alongside their `train.yml` / `evaluate.yml`:
+## Example Configs
 
 - `coffea4bees/classifier/config/workflows/HH4b_2024_v2_lowpt/FvT/workflow_config.yml`
 - `coffea4bees/classifier/config/workflows/HH4b_2024_v2_lowpt/SvB/workflow_config.yml`
 - `coffea4bees/classifier/config/workflows/HH4b_Run3/MvD/workflow_config.yml`
 
-## Event Weight Diagnostics
+## Event Weight Diagnostics (`plot_weights`)
 
-The `plot_weights` rule runs the `plot_weights.py` script. It automatically parses `train.yml` (using `--wfs-base` and template parameters) to load any FvT friend trees and JCM weights, applies them, executes the outlier/negative-weight removal filter, and computes statistics and diagnostic plots.
+The `plot_weights` rule runs `src/classifier/plot_weights.py`, parsing `train.yml` to load FvT friend trees and JCM weights, applying outlier/negative-weight filtering, and producing:
 
-Here is how to interpret the outputs:
-
-### 1. The Summary Table (`weight_stats.md`)
-* **Effective Sample Size ($N_{\text{eff}}$)**: Computed as $N_{\text{eff}} = \frac{(\sum w)^2}{\sum w^2}$. The ratio $N_{\text{eff}} / N_{\text{raw}}$ measures weight uniformity. A ratio close to 100% means weights are flat. A ratio below 10% - 20% indicates that a tiny fraction of events dominates the loss and training gradients, leading to severe overfitting.
-* **Negative Weights ($Min < 0$)**: Outlier removal automatically filters out negative weights (`weight < 0`) during dataset loading to prevent gradient direction flipping. Confirm that `Min >= 0` for all samples in this table.
-* **Extreme Weights ($Max \gg Mean$)**: The outlier removal clips weights $\ge 1.0$. Confirm that `Max < 1.0` for all samples.
-
-### 2. Weight Distributions (`weights_dist_<label>.png`)
-* **Tails**: Look for long, heavy right-hand tails (plotted in log scale) of events with very high weights. These can cause gradient dominance.
-* **Zero Spikes**: A high population at zero means those events do not contribute to gradients, resulting in wasted training time.
-
-### 3. Kinematic Profile Plots
-The script outputs three profile plots of average weight vs. kinematics:
-* **Leading Jet $p_T$ (`profile_pt1_<label>.png`)**: Check for weight slopes and fluctuations in the leading jet $p_T$ spectrum.
-* **4th Leading Jet $p_T$ (`profile_pt4_<label>.png`)**: Particularly important in the low-$p_T$ phase space to check for weight explosions or high uncertainties at the turn-on threshold.
-* **Selected Jet Count (`profile_njets_<label>.png`)**: Check for spikes at specific jet multiplicities (e.g. ggF signal spikes due to b-tagging Scale Factor products).
-* **Uncertainties**: Large error bars show statistical fluctuations in the weights. Smooth profiles with small error bars are desired.
-
-
+- **`weight_stats.md`:** Check effective sample size $N_{\text{eff}} / N_{\text{raw}}$ where $N_{\text{eff}} = (\sum w)^2 / \sum w^2$ (below 10–20% indicates gradient dominance by a few events), `Min >= 0` (negative weights removed), and `Max < 1.0` (extreme weights clipped).
+- **`weights_dist_<label>.png`:** Inspect for heavy right-hand tails or large zero-weight spikes.
+- **Kinematic profiles (`profile_pt1_<label>.png`, `profile_pt4_<label>.png`, `profile_njets_<label>.png`):** Verify smooth weight profiles with small error bars across leading jet $p_T$, 4th jet $p_T$, and selected jet count.

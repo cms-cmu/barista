@@ -1779,14 +1779,36 @@ def _push_nautilus_proxy(cfg: dict, ns: str, paths: list[str], min_hours: float 
     info(f"[{host}] grid proxy refreshed from LPC ({new_left:.0f} h left)")
 
 
-def _checkout_nautilus(cfg: dict, r: dict, ckpt: str, host: str = "nautilus") -> None:
+def _checkout_nautilus(cfg: dict, r: dict, ckpt: str, host: str = "nautilus", render_only: bool = False) -> None:
     hc = host_cfg(cfg, host)
     ns = hc.get("namespace", "cms-cmu")
     ctx = hc.get("context", "")
     user = hc.get("user", getpass.getuser())
     ref = hc.get("reference", f"/workspace/users/{user}/barista")
 
-    info(f"[{host}] preparing {ckpt}")
+    info(f"[{host}] preparing {ckpt}" + (" (render-only)" if render_only else ""))
+
+    setup_cmd = f"mkdir -p {ckpt}/roasts/{r['id']} {ckpt}/logs /workspace/users/{user}/.kube"
+    copy_script = f"""
+    for item in proxy run_container runner.py pixi.toml pixi.lock; do
+        if [ -e "{ref}/$item" ] && [ ! -e "{ckpt}/$item" ]; then
+            cp -al "{ref}/$item" "{ckpt}/$item" 2>/dev/null || cp -r "{ref}/$item" "{ckpt}/$item"
+        fi
+    done
+    """
+
+    if render_only:
+        r.setdefault("hosts", {})[host] = {"checkout": ckpt, "checked_out": now()}
+        log_event(r, "checkout", host=host)
+        save_roast(r)
+        info(f"[{host}] recorded hosts.{host} in roast.json (render-only, no local kubectl run)")
+        info(f"[{host}] namespace={ns}  pod=storage-helper  checkout={ckpt}  reference={ref}")
+        info(f"[{host}] storage-helper setup command: {setup_cmd}")
+        info(f"[{host}] storage-helper hardlink command: "
+             f"for item in proxy run_container runner.py pixi.toml pixi.lock; do "
+             f"[ -e {ref}/$item ] && [ ! -e {ckpt}/$item ] && (cp -al {ref}/$item {ckpt}/$item 2>/dev/null || cp -r {ref}/$item {ckpt}/$item); done")
+        info(f"[{host}] stage roasts/{r['id']}/ (and upstream roast dirs), sync barista@{r['barista']['sha'][:12]} + coffea4bees@{r['coffea4bees']['sha'][:12]}, and ensure {ckpt}/proxy/x509_proxy via storage-helper")
+        return
 
     # Verify connection to Kubernetes namespace
     check_ns = sh(k8s_cmd("get", "ns", ns, context=ctx), check=False)
@@ -1795,19 +1817,11 @@ def _checkout_nautilus(cfg: dict, r: dict, ckpt: str, host: str = "nautilus") ->
     _ensure_storage_helper(ns, ctx=ctx, host=host)
 
     # 1. Create directory structure on shared storage via storage-helper
-    setup_cmd = f"mkdir -p {ckpt}/roasts/{r['id']} {ckpt}/logs /workspace/users/{user}/.kube"
     sh_run = sh(k8s_cmd("exec", "-i", "storage-helper", "-n", ns, "--", "sh", "-c", setup_cmd, context=ctx), check=False)
     if sh_run.returncode != 0:
         die(f"failed to create directories on {host} storage: {sh_run.stderr.strip()}")
 
     # 2. Hardlink reference tree on shared storage (instantaneous cp -al for non-code dirs/files)
-    copy_script = f"""
-    for item in proxy run_container runner.py pixi.toml pixi.lock; do
-        if [ -e "{ref}/$item" ] && [ ! -e "{ckpt}/$item" ]; then
-            cp -al "{ref}/$item" "{ckpt}/$item" 2>/dev/null || cp -r "{ref}/$item" "{ckpt}/$item"
-        fi
-    done
-    """
     sh(k8s_cmd("exec", "-i", "storage-helper", "-n", ns, "--", "sh", "-c", copy_script, context=ctx), check=False)
 
     # 3. Ship roast files (config.yml, roast.json) via kubectl cp
@@ -2057,7 +2071,7 @@ def cmd_checkout(args) -> None:
     for host in hosts:
         ckpt = checkout_path(cfg, r, host)
         if host in K8S_HOSTS:
-            _checkout_nautilus(cfg, r, ckpt, host=host)
+            _checkout_nautilus(cfg, r, ckpt, host=host, render_only=bool(getattr(args, "render_only", False)))
             continue
         hc = host_cfg(cfg, host)
         target = resolve_ssh(hc)
@@ -2172,9 +2186,8 @@ def _run_script(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, extra: st
     # --config roast_id: resolves {roast_id} placeholders in the config (helpers/common.smk), e.g. run-scoped EOS paths
     # --jobs as well as --cores: hosts whose run_container injects a remote-executor snakemake profile
     # (falcon: software/snakemake/profiles/falcon, executor slurm) refuse to run without --jobs N.
-    # Targets go BEFORE the options: `--config` takes every argument after it, so a target
-    # appended after `--config roast_id=...` is parsed as a malformed name=value entry and
-    # snakemake exits ("Config entries have to be defined as name=value pairs").
+    # On cmslpc, omit --jobs so lpc_combine's profile (jobs: 30 + local_slots=4) is not capped at 4.
+    jobs_flag = "" if step["host"] == "cmslpc" else f" --jobs {cores}"
     tgts = " ".join(t for t in (step.get("targets") or "", targets or "") if t)
     # --config carries what the captured YAML deliberately does not know: which run this is
     # (from the manifest) and whose production area to write into (from ~/.config/roast/config.json).
@@ -2182,7 +2195,7 @@ def _run_script(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, extra: st
     settings = "".join(f" {k}={shlex.quote(v)}" for k, v in sorted(user_paths(cfg, r).items()))
     settings += train_host_setting(r)
     base = (f"./run_container snakemake -s {shlex.quote(smk)} {tgts + ' ' if tgts else ''}--configfile {configfile} "
-            f"--cores {cores} --jobs {cores} --printshellcmds --config roast_id={r['id']}{settings}")
+            f"--cores {cores}{jobs_flag} --printshellcmds --config roast_id={r['id']}{settings}")
     if step.get("extra"):
         base += f" {step['extra']}"
     if extra:
@@ -2257,6 +2270,101 @@ def _run_script(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, extra: st
     """)
 
 
+def _nautilus_bootstrap_block(r: dict, ckpt: str, ref: str) -> str:
+    """Build shell lines that self-bootstrap a Nautilus/GCP orchestrator Job on CephFS.
+
+    Ensures the checkout dir exists, hardlinks non-code assets (proxy, pixi, etc.) from `ref`,
+    fetches pinned barista/coffea4bees GitLab HTTPS archives if code is missing, and unpacks
+    the roast's config.yml + roast.json (+ upstream roast.json) directly from an embedded
+    gzipped tar bundle. Allows `roast submit --render-only` + MCP `kubectl_apply` to work
+    without requiring `storage-helper` or `kubectl cp`.
+    """
+    import base64
+    import io
+    import tarfile
+
+    rid = r["id"]
+    rdir = roast_dir(rid)
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        for fname in ("config.yml", "roast.json"):
+            fpath = rdir / fname
+            if fpath.is_file():
+                tf.add(str(fpath), arcname=f"roasts/{rid}/{fname}")
+        for up in r.get("inputs", {}).get("upstream", []):
+            up_id = up.get("id")
+            if up_id:
+                up_json = roast_dir(up_id) / "roast.json"
+                if up_json.is_file():
+                    tf.add(str(up_json), arcname=f"roasts/{up_id}/roast.json")
+    bundle_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+
+    barista_sha = r.get("barista", {}).get("sha", "")
+    barista_web = (r.get("barista", {}).get("web") or "https://gitlab.cern.ch/cms-cmu/barista").rstrip("/")
+    c4b_sha = r.get("coffea4bees", {}).get("sha", "")
+    c4b_web = (r.get("coffea4bees", {}).get("web") or "https://gitlab.cern.ch/cms-cmu/coffea4bees").rstrip("/")
+
+    indent = "                  "
+    lines = [
+        f"{indent}mkdir -p {shlex.quote(ckpt)}/logs {shlex.quote(ckpt)}/roasts/{shlex.quote(rid)}",
+        f"{indent}cd {shlex.quote(ckpt)}",
+        f"{indent}for item in proxy run_container runner.py pixi.toml pixi.lock; do",
+        f"{indent}    if [ -e {shlex.quote(ref)}/\"$item\" ] && [ ! -e {shlex.quote(ckpt)}/\"$item\" ]; then",
+        f"{indent}        cp -al {shlex.quote(ref)}/\"$item\" {shlex.quote(ckpt)}/\"$item\" 2>/dev/null || cp -r {shlex.quote(ref)}/\"$item\" {shlex.quote(ckpt)}/\"$item\"",
+        f"{indent}    fi",
+        f"{indent}done",
+        f"{indent}if [ ! -s {shlex.quote(ckpt)}/proxy/x509_proxy ] && [ -s {shlex.quote(ref)}/proxy/x509_proxy ]; then",
+        f"{indent}    mkdir -p {shlex.quote(ckpt)}/proxy && cp -f {shlex.quote(ref)}/proxy/x509_proxy {shlex.quote(ckpt)}/proxy/x509_proxy",
+        f"{indent}fi",
+    ]
+
+    if barista_sha and barista_sha != "HEAD":
+        b_url = f"{barista_web}/-/archive/{barista_sha}/barista-{barista_sha}.tar.gz"
+        lines.extend([
+            f"{indent}if [ ! -d {shlex.quote(ckpt)}/src ]; then",
+            f"{indent}    echo \"[bootstrap] fetching barista {barista_sha[:7]} from {b_url}\"",
+            f"{indent}    python3 -c 'import io, sys, tarfile, urllib.request; "
+            f"data = urllib.request.urlopen(sys.argv[1], timeout=120).read(); "
+            f"skip = (\"roasts/\", \"src/data/\", \"docs/\"); "
+            f"tf = tarfile.open(fileobj=io.BytesIO(data), mode=\"r:gz\"); "
+            f"members = []; "
+            f"["
+            f"(setattr(m, \"name\", m.name.split(\"/\", 1)[1]), members.append(m)) "
+            f"for m in tf.getmembers() "
+            f"if \"/\" in m.name and m.name.split(\"/\", 1)[1] and not m.name.split(\"/\", 1)[1].startswith(skip)"
+            f"]; "
+            f"tf.extractall(sys.argv[2], members=members)' {shlex.quote(b_url)} {shlex.quote(ckpt)}",
+            f"{indent}fi",
+        ])
+
+    if c4b_sha and c4b_sha != "HEAD":
+        c_url = f"{c4b_web}/-/archive/{c4b_sha}/coffea4bees-{c4b_sha}.tar.gz"
+        lines.extend([
+            f"{indent}if [ ! -d {shlex.quote(ckpt)}/coffea4bees/workflows ]; then",
+            f"{indent}    echo \"[bootstrap] fetching coffea4bees {c4b_sha[:7]} from {c_url}\"",
+            f"{indent}    mkdir -p {shlex.quote(ckpt)}/coffea4bees",
+            f"{indent}    python3 -c 'import io, sys, tarfile, urllib.request; "
+            f"data = urllib.request.urlopen(sys.argv[1], timeout=120).read(); "
+            f"skip = (\"jet_clustering/\", \"archive/\", \"metadata/weights/\", \"metadata/friends/\", \"analysis/trigger_emulator/data/\", \"hemisphere_mixing/\"); "
+            f"tf = tarfile.open(fileobj=io.BytesIO(data), mode=\"r:gz\"); "
+            f"members = []; "
+            f"["
+            f"(setattr(m, \"name\", m.name.split(\"/\", 1)[1]), members.append(m)) "
+            f"for m in tf.getmembers() "
+            f"if \"/\" in m.name and m.name.split(\"/\", 1)[1] and not m.name.split(\"/\", 1)[1].startswith(skip)"
+            f"]; "
+            f"tf.extractall(sys.argv[2], members=members)' {shlex.quote(c_url)} {shlex.quote(ckpt)}/coffea4bees",
+            f"{indent}fi",
+        ])
+
+    lines.append(
+        f"{indent}python3 -c 'import base64, io, sys, tarfile; "
+        f"tarfile.open(fileobj=io.BytesIO(base64.b64decode(sys.argv[1])), mode=\"r:gz\").extractall(sys.argv[2])' "
+        f"{shlex.quote(bundle_b64)} {shlex.quote(ckpt)}"
+    )
+    return "\n".join(lines)
+
+
 def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args, resume: bool, targets: str = "", host: str = "") -> None:
     host = host or step["host"]
     hc = host_cfg(cfg, host)
@@ -2266,20 +2374,22 @@ def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args
     user = hc.get("user", getpass.getuser())
     jname = _k8s_job_name(r, step)
     ref = hc.get("reference", f"/workspace/users/{user}/barista")
-    _ensure_storage_helper(ns, ctx=ctx, host=host)
-    _push_nautilus_proxy(cfg, ns, [f"{ckpt}/proxy/x509_proxy", f"{ref}/proxy/x509_proxy"], ctx=ctx, host=host)
+    render_only = bool(getattr(args, "render_only", False))
+    if not render_only:
+        _ensure_storage_helper(ns, ctx=ctx, host=host)
+        _push_nautilus_proxy(cfg, ns, [f"{ckpt}/proxy/x509_proxy", f"{ref}/proxy/x509_proxy"], ctx=ctx, host=host)
 
-    # 1. Guard against double-submit
-    jres = sh(k8s_cmd("get", "job", jname, "-n", ns, "-o", "json", context=ctx), check=False)
-    if jres.returncode == 0:
-        try:
-            jinfo = json.loads(jres.stdout)
-            if jinfo.get("status", {}).get("active", 0) > 0:
-                die(f"a Kubernetes Job '{jname}' for this roast is still running on {host}; refusing to double-submit")
-        except Exception:
-            pass
-        sh(k8s_cmd("delete", "job", jname, "-n", ns, "--ignore-not-found", context=ctx), check=False)
-        info(f"[{host}] removed previous job {jname}")
+        # 1. Guard against double-submit
+        jres = sh(k8s_cmd("get", "job", jname, "-n", ns, "-o", "json", context=ctx), check=False)
+        if jres.returncode == 0:
+            try:
+                jinfo = json.loads(jres.stdout)
+                if jinfo.get("status", {}).get("active", 0) > 0:
+                    die(f"a Kubernetes Job '{jname}' for this roast is still running on {host}; refusing to double-submit")
+            except Exception:
+                pass
+            sh(k8s_cmd("delete", "job", jname, "-n", ns, "--ignore-not-found", context=ctx), check=False)
+            info(f"[{host}] removed previous job {jname}")
 
     name = step["name"]
     smk = step["snakefile"]
@@ -2346,6 +2456,8 @@ def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args
     else:
         orch_setup = "                  pip install --no-cache-dir --quiet snakemake-executor-plugin-cluster-generic fsspec fsspec-xrootd"
 
+    bootstrap_block = _nautilus_bootstrap_block(r, ckpt, ref)
+
     # 2. Build Job manifest
     manifest = textwrap.dedent(f"""\
         apiVersion: batch/v1
@@ -2371,12 +2483,13 @@ def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args
               - name: orchestrator
                 image: {orch_image}
                 imagePullPolicy: IfNotPresent
-                workingDir: {ckpt}
+                workingDir: /workspace
                 command: ["bash", "-c"]
                 args:
                 - |
                   set -e
                   echo "=== roast {r['id']} step {name} start $(date) on {host} ==="
+{bootstrap_block}
 {orch_setup}
                   mkdir -p /etc/grid-security && ln -sfn /workspace/shared/certificates /etc/grid-security/certificates
                   export X509_CERT_DIR=/etc/grid-security/certificates
@@ -2414,8 +2527,8 @@ def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args
                     cpu: "2"
                     memory: "4Gi"
                   requests:
-                    cpu: "500m"
-                    memory: "2Gi"
+                    cpu: "2"
+                    memory: "4Gi"
                 volumeMounts:
                 - mountPath: /workspace
                   name: ceph-storage
@@ -2425,27 +2538,31 @@ def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args
                   claimName: cms-cmu-storage
     """)
 
-    # Sync code at pinned roast SHAs to cluster shared storage if not already present
-    has_code = sh(k8s_cmd("exec", "-i", "storage-helper", "-n", ns, "--", "test", "-d", f"{ckpt}/coffea4bees", context=ctx), check=False)
-    if has_code.returncode != 0:
-        _sync_nautilus_code(cfg, r, ckpt, host=host)
-
     manifest_path = roast_dir(r["id"]) / f"job_{name}.yaml"
     manifest_path.write_text(manifest)
 
-    # 3. Apply manifest
-    res = sh(k8s_cmd("apply", "--validate=false", "-f", str(manifest_path), context=ctx), check=False)
-    if res.returncode != 0:
-        die(f"failed to submit Kubernetes Job to {host}: {res.stderr.strip()}")
-    print(res.stdout.strip())
-
-    # 4. Sync updated config.yml to shared storage if changed
     cfg_sha = sha256_file(roast_dir(r["id"]) / "config.yml")
-    if cfg_sha != r["config"]["sha256"]:
+    cfg_changed = cfg_sha != r["config"]["sha256"]
+    if cfg_changed:
         r["config"]["sha256"] = cfg_sha
         log_event(r, "config-edited", sha256=cfg_sha[:12])
-        sh(k8s_cmd("cp", str(roast_dir(r["id"]) / "config.yml"),
-                   f"{ns}/storage-helper:{ckpt}/roasts/{r['id']}/config.yml", context=ctx), check=False)
+
+    if not render_only:
+        # Sync code at pinned roast SHAs to cluster shared storage if not already present
+        has_code = sh(k8s_cmd("exec", "-i", "storage-helper", "-n", ns, "--", "test", "-d", f"{ckpt}/coffea4bees", context=ctx), check=False)
+        if has_code.returncode != 0:
+            _sync_nautilus_code(cfg, r, ckpt, host=host)
+
+        # 3. Apply manifest
+        res = sh(k8s_cmd("apply", "--validate=false", "-f", str(manifest_path), context=ctx), check=False)
+        if res.returncode != 0:
+            die(f"failed to submit Kubernetes Job to {host}: {res.stderr.strip()}")
+        print(res.stdout.strip())
+
+        # 4. Sync updated config.yml to shared storage if changed
+        if cfg_changed:
+            sh(k8s_cmd("cp", str(roast_dir(r["id"]) / "config.yml"),
+                       f"{ns}/storage-helper:{ckpt}/roasts/{r['id']}/config.yml", context=ctx), check=False)
 
     step.setdefault("runs", []).append({
         "ts": now(), "cores": cores, "extra": args.extra or "",
@@ -2455,8 +2572,12 @@ def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args
     })
     log_event(r, "resume" if resume else "submit", step=name, host=host)
     save_roast(r)
-    info(f"[{host}] launched Kubernetes Job {jname}")
-    info(f"attach: {TOOL} attach {r['id']} --step {name}    |    {TOOL} status {r['id']}")
+    if render_only:
+        info(f"[{host}] rendered Kubernetes Job manifest (render-only): {manifest_path}")
+        info(f"[{host}] job={jname}  namespace={ns}  (apply via kubernetes MCP kubectl_apply)")
+    else:
+        info(f"[{host}] launched Kubernetes Job {jname}")
+        info(f"attach: {TOOL} attach {r['id']} --step {name}    |    {TOOL} status {r['id']}")
 
 
 def _krb_refresh_script(warn_hours: int = 12) -> str:
@@ -2552,7 +2673,7 @@ def _submit(args, resume: bool) -> None:
     target_step = args.step
 
     # If user requests step C or BKG_C, check if GPU training is already exit 0 and C4 needs to run
-    if target_step in ("C", "BKG_C"):
+    if target_step in ("C", "BKG_C") and not getattr(args, "render_only", False):
         c_step = next((s for s in r.get("steps", []) if s["name"] == target_step), None)
         c4_name = "C4" if target_step == "C" else "BKG_C4"
         c4_step = next((s for s in r.get("steps", []) if s["name"] == c4_name), None)
@@ -4374,6 +4495,7 @@ def _copy_script(r: dict, ckpt: str, eos_url: str, dst_dir: str, ps: dict, jobs:
     return textwrap.dedent(f"""\
         set -uo pipefail
         cd {rq(ckpt)} 2>/dev/null || {{ echo "no checkout at {ckpt} on $(hostname): nothing to copy. \\`{TOOL} checkout\\` rebuilds the code, but a cleaned or deleted checkout's outputs are gone" >&2; exit 4; }}
+        [ -d .pixi/envs/default/bin ] && PATH="$PWD/.pixi/envs/default/bin:$PATH"
         command -v xrdcp >/dev/null || {{ echo "xrdcp not found on $(hostname)" >&2; exit 2; }}
         {_xrd_auth(eos_url, *proxy_candidates())}
         [ -n "$PROXY" ] || (klist -s 2>/dev/null && klist 2>/dev/null | grep -q "Default principal: .*@{realm}$") || {{ echo "no grid proxy with time left on $(hostname) and no {realm} kerberos ticket: run \\`{TOOL} proxy\\`" >&2; exit 3; }}
@@ -4607,9 +4729,17 @@ def cmd_publish(args) -> None:
             upload_script = textwrap.dedent(f"""\
                 set -e
                 cd {rq(ck)}
+                [ -d .pixi/envs/default/bin ] && PATH="$PWD/.pixi/envs/default/bin:$PATH"
                 cat > index.html
                 {_xrd_auth('root://eosuser.cern.ch', *proxy_candidates())}
-                xrdcp -f -s index.html "root://eosuser.cern.ch/{eos_dir}/index.html"
+                if command -v xrdcp >/dev/null 2>&1; then
+                    xrdcp -f -s index.html "root://eosuser.cern.ch/{eos_dir}/index.html"
+                elif [ -x ./run_container ]; then
+                    ./run_container xrdcp -f -s index.html "root://eosuser.cern.ch/{eos_dir}/index.html"
+                else
+                    echo "xrdcp not found on $(hostname)" >&2
+                    exit 2
+                fi
             """)
             target_ssh = roast_ssh(cfg, r, pub_host)
             if _is_local(target_ssh):
@@ -6174,6 +6304,8 @@ def main(argv=None) -> None:
     s.add_argument("id"); s.add_argument("--host")
     s.add_argument("--no-port-check", action="store_true", help="lxplus: skip the check that HTCondor workers can reach "
                                                                "a dask scheduler on the node the roast lands on")
+    s.add_argument("--render-only", action="store_true", help="nautilus/gcp: record hosts.<host> in roast.json and print "
+                                                              "the checkout path and storage-helper commands without running local kubectl")
     s.set_defaults(func=cmd_checkout)
 
     for name, fn, hlp in (("submit", cmd_submit, "launch one step in a tmux window on its host"),
@@ -6186,6 +6318,8 @@ def main(argv=None) -> None:
                                          "be swallowed by --config). resume reuses the last real run's targets")
         s.add_argument("-n", "--dry-run", action="store_true", help="snakemake -n: show the plan, run nothing")
         s.add_argument("-t", "--test", action="store_true", help="--config test=true: the workflow's small local test slice")
+        s.add_argument("--render-only", action="store_true", help="nautilus/gcp: render roasts/<id>/job_<STEP>.yaml and update "
+                                                                  "roast.json without running local kubectl (for applying via kubernetes MCP)")
         s.add_argument("--train-on", choices=(*TRAIN_HOSTS, "host"), help="change where this roast's classifier trainings "
                                                                         "run (saved): orchard, delta, or host = the step's own host")
         s.add_argument("--eval-on", choices=(*TRAIN_HOSTS, "host"), help="same for the classifier evaluations")

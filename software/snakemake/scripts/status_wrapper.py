@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 import sys
 import os
+import re
 import glob
 import subprocess
 
 def check_log_status(jobid):
-    log_files = glob.glob(f"condor_logs/job_*_{jobid}.log")
+    log_files = (
+        glob.glob(f"condor_logs/job_*_{jobid}.log")
+        or glob.glob(f"output/**/condor/job_*_{jobid}.log", recursive=True)
+    )
     if not log_files:
         return None
     
@@ -25,7 +29,11 @@ def check_log_status(jobid):
                 continue
             code = event[:3]
             if code == "005":
-                status = "success"
+                m = re.search(r"\(return value (\d+)\)", event)
+                if m and m.group(1) == "0":
+                    status = "success"
+                else:
+                    status = "failed"
             elif code == "009":
                 status = "failed"
             elif code == "012":

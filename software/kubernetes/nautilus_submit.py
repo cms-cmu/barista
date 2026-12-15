@@ -29,6 +29,7 @@ DEFAULT_GPU_RULES = {
     "train",
     "evaluate",
     "evaluate_split",
+    "evaluate_synthetic",
     # CPU pod (gpus 0 below): it needs the classifier image, which the orchestrator pod lacks
     "evaluate_combine",
     "phaseC_merge_year_groups",
@@ -487,17 +488,12 @@ def main():
 
     gpu_needed_rules = {
         "train",
-        "evaluate",
-        "evaluate_split",
-        "evaluate_all",
-        "evaluate_single_dataset",
-        "evaluate_all_svb",
-        "evaluate_single_dataset_svb",
         "bkg_syst_C_2_train",
-        "bkg_syst_C_3_evaluate",
     }
-    if n_gpus(resources) > 0 or rule in gpu_needed_rules:
-        gpus = max(n_gpus(resources), 1)
+    if any(k in resources for k in ("request_gpus", "gpus", "gpu")):
+        gpus = max(n_gpus(resources), 0)
+    elif rule in gpu_needed_rules:
+        gpus = 1
     else:
         gpus = 0
     threads = props.get("threads", 1)

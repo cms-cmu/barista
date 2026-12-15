@@ -324,9 +324,18 @@ def create_fileset_entry(dataset_key, files, metadata_entry, args, config_runner
 def process_mc_dataset(dataset, year, metadata, metadata_dataset, fileset, args, config_runner):
     """Process MC dataset configuration."""
     if config_runner['data_tier'].startswith('pico'):
-        sumw = metadata['datasets'][dataset][year][config_runner['data_tier']].get('sumw', 1)
+        tier_cfg = metadata['datasets'][dataset][year][config_runner['data_tier']]
+        sumw = tier_cfg.get('sumw', 1)
         metadata_dataset[dataset]['genEventSumw'] = sumw
-        meta_files = metadata['datasets'][dataset][year][config_runner['data_tier']]['files']
+        if 'files' in tier_cfg:
+            meta_files = tier_cfg['files']
+        elif 'files_template' in tier_cfg:
+            # Multi-realization dataset (e.g. nSamples > 1 ttbar_PSData with seedXXX) used as a single
+            # validation/analysis process: pick the requested sample index or default to seed 0.
+            sample_idx = str(args.samples[0]).lstrip("v") if getattr(args, 'samples', None) else "0"
+            meta_files = [f.replace("XXX", sample_idx) for f in tier_cfg['files_template']]
+        else:
+            raise KeyError(f"Neither 'files' nor 'files_template' found for {dataset} {year} {config_runner['data_tier']}")
     else:
         metadata_dataset[dataset]['genEventSumw'] = 1
         meta_files = metadata['datasets'][dataset][year][config_runner['data_tier']]
@@ -454,8 +463,11 @@ def process_tt_for_mixed(dataset, year, metadata, metadata_dataset, fileset, arg
 
 def process_data_dataset(dataset, year, metadata, metadata_dataset, fileset, args, config_runner):
     """Process regular data dataset configuration."""
+    year_eras = (config_runner.get('year_eras') or {}).get(year)
     for iera, ifile in metadata['datasets'][dataset][year][config_runner['data_tier']].items():
         if args.era and iera not in args.era:
+            continue
+        if year_eras and iera not in year_eras:
             continue
         idataset = f'{dataset}_{year}{iera}'
         meta = copy(metadata_dataset[dataset])

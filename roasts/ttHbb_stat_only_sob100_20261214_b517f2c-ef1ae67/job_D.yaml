@@ -1,0 +1,101 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: roast-tthbb-stat-only-sob100-4316bb-d
+  namespace: cms-cmu
+  labels:
+    roast: "ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67"
+    step: "D"
+    app: "roast-runner"
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        roast: "ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67"
+        step: "D"
+    spec:
+      restartPolicy: Never
+      serviceAccountName: roast-runner
+      containers:
+      - name: orchestrator
+        image: us-central1-docker.pkg.dev/access-phy260193-607959/barista/barista:classifier_latest
+        imagePullPolicy: IfNotPresent
+        workingDir: /workspace
+        command: ["bash", "-c"]
+        args:
+        - |
+          set -e
+          echo "=== roast ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67 step D start $(date) on gcp ==="
+          mkdir -p /workspace/users/algomez/prod/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67/barista/logs /workspace/users/algomez/prod/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67/barista/roasts/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67
+          cd /workspace/users/algomez/prod/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67/barista
+          for item in proxy run_container runner.py pixi.toml pixi.lock; do
+              if [ -e /workspace/users/algomez/barista/"$item" ] && [ ! -e /workspace/users/algomez/prod/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67/barista/"$item" ]; then
+                  cp -al /workspace/users/algomez/barista/"$item" /workspace/users/algomez/prod/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67/barista/"$item" 2>/dev/null || cp -r /workspace/users/algomez/barista/"$item" /workspace/users/algomez/prod/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67/barista/"$item"
+              fi
+          done
+          if [ ! -s /workspace/users/algomez/prod/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67/barista/proxy/x509_proxy ] && [ -s /workspace/users/algomez/barista/proxy/x509_proxy ]; then
+              mkdir -p /workspace/users/algomez/prod/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67/barista/proxy && cp -f /workspace/users/algomez/barista/proxy/x509_proxy /workspace/users/algomez/prod/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67/barista/proxy/x509_proxy
+          fi
+          if [ ! -d /workspace/users/algomez/prod/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67/barista/src ]; then
+              echo "[bootstrap] fetching barista b517f2c from https://gitlab.cern.ch/cms-cmu/barista/-/archive/b517f2cecd9b419c4a1632cebf858d925cab7f1e/barista-b517f2cecd9b419c4a1632cebf858d925cab7f1e.tar.gz"
+              python3 -c 'import io, sys, tarfile, urllib.request; data = urllib.request.urlopen(sys.argv[1], timeout=120).read(); skip = ("roasts/", "src/data/", "docs/"); tf = tarfile.open(fileobj=io.BytesIO(data), mode="r:gz"); members = []; [(setattr(m, "name", m.name.split("/", 1)[1]), members.append(m)) for m in tf.getmembers() if "/" in m.name and m.name.split("/", 1)[1] and not m.name.split("/", 1)[1].startswith(skip)]; tf.extractall(sys.argv[2], members=members)' https://gitlab.cern.ch/cms-cmu/barista/-/archive/b517f2cecd9b419c4a1632cebf858d925cab7f1e/barista-b517f2cecd9b419c4a1632cebf858d925cab7f1e.tar.gz /workspace/users/algomez/prod/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67/barista
+          fi
+          if [ ! -d /workspace/users/algomez/prod/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67/barista/coffea4bees/workflows ]; then
+              echo "[bootstrap] fetching coffea4bees ef1ae67 from https://gitlab.cern.ch/cms-cmu/coffea4bees/-/archive/ef1ae67ee5010122bade8c3159af17aabfc4d393/coffea4bees-ef1ae67ee5010122bade8c3159af17aabfc4d393.tar.gz"
+              mkdir -p /workspace/users/algomez/prod/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67/barista/coffea4bees
+              python3 -c 'import io, sys, tarfile, urllib.request; data = urllib.request.urlopen(sys.argv[1], timeout=120).read(); skip = ("jet_clustering/", "archive/", "metadata/weights/", "metadata/friends/", "analysis/trigger_emulator/data/", "hemisphere_mixing/"); tf = tarfile.open(fileobj=io.BytesIO(data), mode="r:gz"); members = []; [(setattr(m, "name", m.name.split("/", 1)[1]), members.append(m)) for m in tf.getmembers() if "/" in m.name and m.name.split("/", 1)[1] and not m.name.split("/", 1)[1].startswith(skip)]; tf.extractall(sys.argv[2], members=members)' https://gitlab.cern.ch/cms-cmu/coffea4bees/-/archive/ef1ae67ee5010122bade8c3159af17aabfc4d393/coffea4bees-ef1ae67ee5010122bade8c3159af17aabfc4d393.tar.gz /workspace/users/algomez/prod/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67/barista/coffea4bees
+          fi
+          python3 -c 'import base64, io, sys, tarfile; tarfile.open(fileobj=io.BytesIO(base64.b64decode(sys.argv[1])), mode="r:gz").extractall(sys.argv[2])' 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 /workspace/users/algomez/prod/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67/barista
+          source /entrypoint.sh 2>/dev/null || true
+          if ! command -v snakemake >/dev/null 2>&1 || ! python3 -c "import snakemake_executor_plugin_cluster_generic" >/dev/null 2>&1; then
+              pip install --no-cache-dir --quiet snakemake==9.27.0 snakemake-executor-plugin-cluster-generic
+          fi
+          mkdir -p /etc/grid-security && ln -sfn /workspace/shared/certificates /etc/grid-security/certificates
+          export X509_CERT_DIR=/etc/grid-security/certificates
+          if [ -s "$PWD/proxy/x509_proxy" ]; then
+              install -m 600 "$PWD/proxy/x509_proxy" /tmp/x509_proxy
+              export X509_USER_PROXY=/tmp/x509_proxy
+          else
+              export X509_USER_PROXY="$PWD/proxy/x509_proxy"
+          fi
+          export PATH=/workspace/shared/bin:$PATH
+          export NAUTILUS_WORKDIR=/workspace/users/algomez/prod/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67/barista
+          export NAUTILUS_NAMESPACE=cms-cmu
+          export NAUTILUS_IMAGE=us-central1-docker.pkg.dev/access-phy260193-607959/barista/barista:classifier_latest
+          export NAUTILUS_ENABLE_CVMFS=false
+          export NAUTILUS_EVAL_MEM_GB=36
+          export CLASSIFIER_CONFIG_PATHS=coffea4bees
+          export ROAST_ID="ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67"
+          export ROAST_STEP="D"
+          cd /workspace/users/algomez/prod/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67/barista
+          mkdir -p logs
+          LOG=logs/D.log
+          EXIT=logs/D.exit
+          rm -f "$EXIT"
+          rm -rf .snakemake/locks/* 2>/dev/null || true
+          mkdir -p .snakemake/locks
+
+          snakemake --rulegraph -s coffea4bees/workflows/Snakefile_PhaseD.smk --configfile roasts/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67/config.yml --profile software/snakemake/profiles/gcp 2>/dev/null | sed -n '/^digraph /,$p' | dot -Tsvg > "logs/D_rulegraph.svg" 2>/dev/null || true
+          snakemake -s coffea4bees/workflows/Snakefile_PhaseD.smk --configfile roasts/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67/config.yml --profile software/snakemake/profiles/gcp --jobs 16 --printshellcmds --config roast_id=ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67 eos_prod=root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod web_prod=root://eosuser.cern.ch//eos/user/a/algomez/www/ttHbb/prod 2>&1 | tee "$LOG"
+          RC=${PIPESTATUS[0]}
+          echo "$RC" > "$EXIT"
+          if [ "$RC" = "0" ]; then
+              snakemake --summary -s coffea4bees/workflows/Snakefile_PhaseD.smk --configfile roasts/ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67/config.yml --profile software/snakemake/profiles/gcp > "logs/D_summary.txt" 2>/dev/null || true
+          fi
+          echo "=== roast ttHbb_stat_only_sob100_20261214_b517f2c-ef1ae67 step D exit $RC $(date) ===" | tee -a "$LOG"
+          exit $RC
+        resources:
+          limits:
+            cpu: "2"
+            memory: "4Gi"
+          requests:
+            cpu: "2"
+            memory: "4Gi"
+        volumeMounts:
+        - mountPath: /workspace
+          name: ceph-storage
+      volumes:
+      - name: ceph-storage
+        persistentVolumeClaim:
+          claimName: cms-cmu-storage

@@ -15,6 +15,7 @@ Run it directly:
 """
 import argparse
 import contextlib
+import copy
 import importlib.util
 import io
 import json
@@ -1933,6 +1934,91 @@ class TestSyncNautilusPublishMode(unittest.TestCase):
         ssh_call = mock_popen.call_args_list[1][0][0]
         self.assertIn("ssh", ssh_call)
         self.assertTrue(any("tar -xzf" in arg for arg in ssh_call))
+
+
+class TestNautilusRenderOnly(unittest.TestCase):
+    def setUp(self):
+        self._saved_roasts = roast.ROASTS
+        self._tmp = Path(tempfile.mkdtemp())
+        roast.ROASTS = self._tmp
+        self.addCleanup(lambda: (setattr(roast, "ROASTS", self._saved_roasts), shutil.rmtree(self._tmp)))
+
+        self.r = fake_roast()
+        self.r["steps"] = [
+            {"name": "BKG_C", "host": "nautilus", "snakefile": "coffea4bees/workflows/Snakefile_bkg_syst_C.smk", "targets": "", "extra": ""},
+        ]
+        rdir = self._tmp / self.r["id"]
+        rdir.mkdir()
+        (rdir / "config.yml").write_text("label: test\noutput_path: output/test/\n")
+        self.r["config"]["sha256"] = roast.sha256_file(rdir / "config.yml")
+        (rdir / "roast.json").write_text(json.dumps(self.r))
+
+        self.cfg = copy.deepcopy(CFG)
+        self.cfg["hosts"]["nautilus"] = {
+            "user": "testuser",
+            "namespace": "cms-cmu",
+            "base": "/workspace/users/testuser/prod",
+            "reference": "/workspace/users/testuser/barista",
+            "cores": 16,
+        }
+
+    @patch.object(roast, "sh")
+    @patch.object(roast, "_ensure_storage_helper")
+    @patch.object(roast, "_sync_nautilus_code")
+    def test_checkout_nautilus_render_only_skips_kubectl(self, mock_sync, mock_helper, mock_sh):
+        ckpt = f"/workspace/users/testuser/prod/{self.r['id']}/barista"
+        roast._checkout_nautilus(self.cfg, self.r, ckpt, host="nautilus", render_only=True)
+
+        mock_sh.assert_not_called()
+        mock_helper.assert_not_called()
+        mock_sync.assert_not_called()
+
+        saved = json.loads((self._tmp / self.r["id"] / "roast.json").read_text())
+        self.assertEqual(saved["hosts"]["nautilus"]["checkout"], ckpt)
+        self.assertEqual(saved["history"][-1]["event"], "checkout")
+        self.assertEqual(saved["history"][-1]["host"], "nautilus")
+
+    @patch.object(roast, "sh")
+    @patch.object(roast, "_ensure_storage_helper")
+    @patch.object(roast, "_push_nautilus_proxy")
+    @patch.object(roast, "_sync_nautilus_code")
+    def test_submit_nautilus_render_only_renders_manifest_and_updates_roast(
+        self, mock_sync, mock_proxy, mock_helper, mock_sh
+    ):
+        ckpt = f"/workspace/users/testuser/prod/{self.r['id']}/barista"
+        self.r["hosts"]["nautilus"] = {"checkout": ckpt, "checked_out": "2026-12-12 10:00:00"}
+        step = self.r["steps"][0]
+        args = argparse.Namespace(
+            id=self.r["id"], step="BKG_C", cores=16, extra="", targets="",
+            dry_run=False, test=False, render_only=True,
+        )
+
+        roast._submit_nautilus(self.cfg, self.r, step, ckpt, 16, args, resume=False, targets="", host="nautilus")
+
+        mock_sh.assert_not_called()
+        mock_helper.assert_not_called()
+        mock_proxy.assert_not_called()
+        mock_sync.assert_not_called()
+
+        manifest_path = self._tmp / self.r["id"] / "job_BKG_C.yaml"
+        self.assertTrue(manifest_path.is_file())
+        manifest_text = manifest_path.read_text()
+        self.assertIn("namespace: cms-cmu", manifest_text)
+        # Self-bootstrapping: starts in /workspace, creates checkout dir, fetches pinned archives if missing, unpacks config/roast.json
+        self.assertIn("workingDir: /workspace", manifest_text)
+        self.assertIn(f"mkdir -p {ckpt}/logs {ckpt}/roasts/{self.r['id']}", manifest_text)
+        self.assertIn("[bootstrap] fetching barista", manifest_text)
+        self.assertIn("[bootstrap] fetching coffea4bees", manifest_text)
+        self.assertIn("base64.b64decode", manifest_text)
+        # Verify NRP 20% resource rule: requests match limits (cpu 2, memory 4Gi)
+        self.assertIn('limits:\n            cpu: "2"\n            memory: "4Gi"\n          requests:\n            cpu: "2"\n            memory: "4Gi"', manifest_text)
+
+        saved = json.loads((self._tmp / self.r["id"] / "roast.json").read_text())
+        runs = saved["steps"][0]["runs"]
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(runs[0]["namespace"], "cms-cmu")
+        self.assertEqual(runs[0]["job_name"], roast._k8s_job_name(self.r, step))
+        self.assertEqual(runs[0]["config_sha256"], self.r["config"]["sha256"][:12])
 
 
 class TestDetectAnalysisAndChannels(unittest.TestCase):

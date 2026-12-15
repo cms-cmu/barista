@@ -1,0 +1,69 @@
+/* CMU Tartan Red Theme for Starlight */
+:root {
+  --sl-color-accent-low: #3a0810;
+  --sl-color-accent: #c41230;
+  --sl-color-accent-high: #ff99a6;
+  --sl-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --sl-font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #fde8eb;
+  --sl-color-accent: #c41230;
+  --sl-color-accent-high: #8a0c20;
+}
+
+/* Enhancements for tables */
+table {
+  width: 100%;
+  display: table !important;
+  border-collapse: collapse;
+  margin: 1.5rem 0;
+}
+
+table th {
+  background-color: var(--sl-color-gray-6);
+  font-weight: 600;
+  text-align: left;
+  padding: 0.75rem 1rem;
+  border-bottom: 2px solid var(--sl-color-gray-5);
+}
+
+table td {
+  padding: 0.65rem 1rem;
+  border-bottom: 1px solid var(--sl-color-gray-5);
+  font-size: 0.95rem;
+}
+
+table tr:hover td {
+  background-color: var(--sl-color-gray-6);
+}
+
+/* Badge highlights for agent tags */
+.agent-badge {
+  display: inline-block;
+  padding: 0.15rem 0.5rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background-color: var(--sl-color-accent-low);
+  color: var(--sl-color-accent-high);
+  border: 1px solid var(--sl-color-accent);
+}
+
+/* Mermaid flowcharts */
+.mermaid-wrapper {
+  margin: 1.25rem 0;
+  padding: 1rem;
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 0.5rem;
+  background-color: var(--sl-color-bg);
+  overflow-x: auto;
+}
+
+.mermaid-wrapper pre.mermaid {
+  margin: 0;
+  background: transparent;
+  border: none;
+  text-align: center;
+}

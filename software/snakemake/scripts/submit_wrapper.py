@@ -2,557 +2,55 @@
 import os
 import sys
 import re
+import shutil
 import subprocess
 import glob
-import getpass
+import textwrap
 from snakemake.utils import read_job_properties
 
-TEMPLATES = {
-    "workspace": """
-        if [ "${SLURM_PROCID:-0}" -ne 0 ]; then
-            echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
-            exit 0
-        fi
-        set -o pipefail
-        LOG=$(pwd)/{log}
-        mkdir -p $(dirname $LOG)
-        mkdir -p $(dirname {output})
+COMBINE_SNAKEFILE = os.path.join("src", "stat_analysis", "combine.smk")
 
-        python3 -c '
-import os, shutil, glob
-datacard = "{input}"
-out_dir = os.path.dirname("{output}")
-in_dir = os.path.dirname(datacard)
-for ext in ["*.txt", "*.root"]:
-    for f in glob.glob(os.path.join(in_dir, ext)):
-        shutil.copy(f, os.path.join(out_dir, os.path.basename(f)))
-'
-
-        (
-        echo "[$(date)] Starting workspace rule"
-        cd $(dirname {output}) && \
-            text2workspace.py $(basename {input}) \
-            -P {params.physics_model} \
-            {params.poi_maps} \
-            {params.extra_t2w_args} \
-            -o $(basename {output}) && \
-            rootls $(basename {output})
-        ) 2>&1 | tee {log}
-    """,
-    "limits": """
-        if [ "${SLURM_PROCID:-0}" -ne 0 ]; then
-            echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
-            exit 0
-        fi
-        LOG=$(pwd)/{log}
-        DATACARD_DIR=$(realpath $(dirname {input}))
-        OUT_TXT=$(realpath {output.txt})
-        OUT_JSON=$(realpath {output.json})
-        mkdir -p $(dirname $LOG)
-        mkdir -p $(dirname $OUT_TXT)
-        mkdir -p $(dirname $OUT_JSON)
-        (
-        echo "[$(date)] Starting limits rule with signal {params.signallabel}"
-
-        FREEZE_OPT=""
-        if [ -n "{params.freeze_parameters}" ]; then
-            formatted_params=$(echo "{params.freeze_parameters}" | tr ' ' '\\n' | sed '/^$/d' | sed 's/^r//' | sed 's/^/r/' | paste -sd, -)
-            if [ -n "$formatted_params" ]; then
-                FREEZE_OPT="--freezeParameters $formatted_params"
-            fi
-        fi
-
-        SET_ZERO_OPT=""
-        if [ -n "{params.set_parameters_zero}" ]; then
-            formatted_params=$(echo "{params.set_parameters_zero}" | tr ' ' '\\n' | sed '/^$/d' | sed 's/^r//' | sed 's/^/r/' | sed 's/$/=0/' | paste -sd, -)
-            if [ -n "$formatted_params" ]; then
-                SET_ZERO_OPT="--setParameters $formatted_params"
-            fi
-        fi
-
-        echo "[$(date)] Running AsymptoticLimits"
-        cd $DATACARD_DIR && \
-            combine -M AsymptoticLimits $(basename {input}) \
-            -m {params.mass} \
-            --redefineSignalPOIs r{params.signallabel} \
-            $SET_ZERO_OPT \
-            $FREEZE_OPT \
-            -n _{params.signallabel} \
-            > temp_limits.txt && \
-        echo "[$(date)] Running CollectLimits" && \
-            combineTool.py -M CollectLimits \
-            higgsCombine_{params.signallabel}.AsymptoticLimits.mH{params.mass}.root \
-            -o temp_limits.json && \
-            mv temp_limits.txt $OUT_TXT && \
-            mv temp_limits.json $OUT_JSON
-        ) 2>&1 | tee {log}
-    """,
-    "significance": """
-        if [ "${SLURM_PROCID:-0}" -ne 0 ]; then
-            echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
-            exit 0
-        fi
-        LOG=$(pwd)/{log}
-        DATACARD_DIR=$(realpath $(dirname {input}))
-        mkdir -p $(dirname $LOG)
-        mkdir -p $(dirname {output})
-        OUT_FILE=$(realpath {output})
-        (
-        echo "[$(date)] Starting significance rule with signal {params.signallabel}"
-
-        FREEZE_OPT=""
-        if [ -n "{params.freeze_parameters}" ]; then
-            formatted_params=$(echo "{params.freeze_parameters}" | tr ' ' '\\n' | sed '/^$/d' | sed 's/^r//' | sed 's/^/r/' | paste -sd, -)
-            if [ -n "$formatted_params" ]; then
-                FREEZE_OPT="--freezeParameters $formatted_params"
-            fi
-        fi
-
-        SET_ZERO_OPT=""
-        if [ -n "{params.set_parameters_zero}" ]; then
-            formatted_params=$(echo "{params.set_parameters_zero}" | tr ' ' '\\n' | sed '/^$/d' | sed 's/^r//' | sed 's/^/r/' | sed 's/$/=0/' | paste -sd, -)
-            if [ -n "$formatted_params" ]; then
-                SET_ZERO_OPT="--setParameters $formatted_params"
-            fi
-        fi
-
-        cd $DATACARD_DIR && \
-            combine -M Significance $(basename {input}) \
-            -m {params.mass} \
-            $SET_ZERO_OPT \
-            $FREEZE_OPT \
-            --redefineSignalPOIs r{params.signallabel} \
-            -n _{params.signallabel} > $OUT_FILE && \
-            combine -M Significance $(basename {input}) \
-            -m {params.mass} \
-            --redefineSignalPOIs r{params.signallabel} \
-            $SET_ZERO_OPT \
-            $FREEZE_OPT \
-            -n _{params.signallabel} \
-            -t -1 --expectSignal=1 >> $OUT_FILE
-        ) 2>&1 | tee {log}
-    """,
-    "likelihood_scan_snapshot": """
-        if [ "${SLURM_PROCID:-0}" -ne 0 ]; then
-            echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
-            exit 0
-        fi
-        LOG=$(pwd)/{log}
-        DATACARD_DIR=$(realpath $(dirname {input}))
-        OUT_FILE=$(realpath {output})
-        mkdir -p $(dirname $LOG)
-        mkdir -p $(dirname $OUT_FILE)
-        (
-        echo "[$(date)] Starting likelihood_scan snapshot fit with signal {params.signallabel}"
-
-        FREEZE_OPT=""
-        if [ -n "{params.freeze_parameters}" ]; then
-            formatted_params=$(echo "{params.freeze_parameters}" | tr ' ' '\\n' | sed '/^$/d' | sed 's/^r//' | sed 's/^/r/' | paste -sd, -)
-            if [ -n "$formatted_params" ]; then
-                FREEZE_OPT="--freezeParameters $formatted_params"
-            fi
-        fi
-
-        SET_ZERO_OPT=""
-        if [ -n "{params.set_parameters_zero}" ]; then
-            formatted_params=$(echo "{params.set_parameters_zero}" | tr ' ' '\\n' | sed '/^$/d' | sed 's/^r//' | sed 's/^/r/' | sed 's/$/=0/' | paste -sd, -)
-            if [ -n "$formatted_params" ]; then
-                SET_ZERO_OPT="--setParameters $formatted_params"
-            fi
-        fi
-
-        cd $DATACARD_DIR && \
-            combine -M MultiDimFit -d $(basename {input}) \
-            -m {params.mass} \
-            -n _$(basename {input} .root)_snapshot \
-            $SET_ZERO_OPT \
-            $FREEZE_OPT \
-            --saveWorkspace --robustFit 1
-        ) 2>&1 | tee {log} && \
-        cp $DATACARD_DIR/higgsCombine_$(basename {input} .root)_snapshot.MultiDimFit.mH{params.mass}.root $OUT_FILE
-    """,
-    "likelihood_scan_chunk": """
-        if [ "${SLURM_PROCID:-0}" -ne 0 ]; then
-            echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
-            exit 0
-        fi
-        LOG=$(pwd)/{log}
-        DATACARD_DIR=$(realpath $(dirname {input}))
-        OUT_FILE=$(realpath {output})
-        mkdir -p $(dirname $LOG)
-        mkdir -p $(dirname $OUT_FILE)
-        (
-        echo "[$(date)] Starting likelihood_scan chunk {wildcards.split_index} with signal {params.signallabel}"
-
-        FREEZE_OPT=""
-        if [ -n "{params.freeze_parameters}" ]; then
-            formatted_params=$(echo "{params.freeze_parameters}" | tr ' ' '\\n' | sed '/^$/d' | sed 's/^r//' | sed 's/^/r/' | paste -sd, -)
-            if [ -n "$formatted_params" ]; then
-                FREEZE_OPT="--freezeParameters $formatted_params"
-            fi
-        fi
-
-        SET_ZERO_OPT=""
-        if [ -n "{params.set_parameters_zero}" ]; then
-            formatted_params=$(echo "{params.set_parameters_zero}" | tr ' ' '\\n' | sed '/^$/d' | sed 's/^r//' | sed 's/^/r/' | sed 's/$/=0/' | paste -sd, -)
-            if [ -n "$formatted_params" ]; then
-                SET_ZERO_OPT="--setParameters $formatted_params"
-            fi
-        fi
-
-        cd $DATACARD_DIR && \
-            combine -M MultiDimFit \
-            -d $(basename {input}) \
-            -n _$(basename {input} .root)_chunk_{wildcards.split_index} \
-            -m {params.mass} \
-            -P r{params.signallabel} \
-            $SET_ZERO_OPT \
-            $FREEZE_OPT \
-            --snapshotName MultiDimFit --rMin {params.r_min} --rMax {params.r_max} --algo grid --points {params.points} --firstPoint {params.first_point} --lastPoint {params.last_point} --alignEdges 1
-        ) 2>&1 | tee {log} && \
-        cp $DATACARD_DIR/higgsCombine_$(basename {input} .root)_chunk_{wildcards.split_index}.MultiDimFit.mH{params.mass}.root $OUT_FILE
-    """,
-    "likelihood_scan": """
-        if [ "${SLURM_PROCID:-0}" -ne 0 ]; then
-            echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
-            exit 0
-        fi
-        LOG=$(pwd)/{log}
-        OUT_FILE=$(realpath {output})
-        DATACARD_DIR=$(dirname $OUT_FILE)
-        mkdir -p $(dirname $LOG)
-        mkdir -p $DATACARD_DIR
-        (
-        echo "[$(date)] Merging likelihood scan chunks and plotting"
-        cd $DATACARD_DIR && \
-            hadd -f higgsCombine_merged_{params.signallabel}.MultiDimFit.mH{params.mass}.root \
-            $(for f in {input}; do basename $f; done) && \
-            plot1DScan.py higgsCombine_merged_{params.signallabel}.MultiDimFit.mH{params.mass}.root \
-            --POI r{params.signallabel} -o scan_plot && \
-            mv scan_plot.pdf $OUT_FILE
-        ) 2>&1 | tee {log}
-    """,
-    "impacts_initial_fit": """
-        if [ "${SLURM_PROCID:-0}" -ne 0 ]; then
-            echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
-            exit 0
-        fi
-        LOG=$(pwd)/{log}
-        DATACARD_DIR=$(realpath $(dirname {input}))
-        OUT_FILE=$(realpath {output})
-        mkdir -p $(dirname $LOG)
-        mkdir -p $(dirname $OUT_FILE)
-        (
-        echo "[$(date)] Starting impacts_initial_fit rule with signal {params.signallabel}"
-
-        # Check if there are any nuisance parameters
-        if [ "{has_nuisances}" = "0" ]; then
-            echo "no_nuisances" > $OUT_FILE
-            exit 0
-        fi
-
-        SET_ZERO_OPT=""
-        if [ -n "{params.set_parameters_zero}" ]; then
-            formatted_params=$(echo "{params.set_parameters_zero}" | tr ' ' '\\\\n' | sed '/^$/d' | sed 's/^r//' | sed 's/^/r/' | sed 's/$/=0/' | paste -sd, -)
-            if [ -n "$formatted_params" ]; then
-                SET_ZERO_OPT="--setParameters $formatted_params"
-            fi
-        fi
-
-        SET_RANGES_OPT=""
-        if [ -n "{params.set_parameters_ranges}" ]; then
-            formatted_params=$(echo "{params.set_parameters_ranges}" | tr ' ' '\\\\n' | sed '/^$/d' | sed 's/^r//' | sed 's/^/r/' | sed 's/$/=0,0/' | paste -sd: -)
-            if [ -n "$formatted_params" ]; then
-                SET_RANGES_OPT=":$formatted_params"
-            fi
-        fi
-
-        echo "[$(date)] Running initial fit"
-        cd $DATACARD_DIR && \
-            combineTool.py -M Impacts -d $(basename {input}) \
-            --doInitialFit --robustFit 1 -m {params.mass} \
-            --redefineSignalPOIs r{params.signallabel} \
-            --setParameterRanges r{params.signallabel}={params.r_min},{params.r_max}$SET_RANGES_OPT \
-            $SET_ZERO_OPT \
-            -n $(basename {input} .root)
-        ) 2>&1 | tee {log} && \
-        cp $DATACARD_DIR/higgsCombine_initialFit_$(basename {input} .root).MultiDimFit.mH{params.mass}.root $OUT_FILE
-    """,
-    "impacts_do_fits": """
-        if [ "${SLURM_PROCID:-0}" -ne 0 ]; then
-            echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
-            exit 0
-        fi
-        LOG=$(pwd)/{log}
-        DATACARD_DIR=$(realpath $(dirname {input.workspace}))
-        OUT_DIR=$(realpath {output.fits_dir})
-        mkdir -p $(dirname $LOG)
-        mkdir -p $OUT_DIR
-        (
-        echo "[$(date)] Starting impacts_do_fits rule with signal {params.signallabel}"
-
-        if [ -f {input.init_fit} ] && [ "$(cat {input.init_fit} 2>/dev/null)" = "no_nuisances" ]; then
-            echo "no_nuisances" > $OUT_DIR/no_nuisances
-            exit 0
-        fi
-
-        # Copy the initial fit root file back to DATACARD_DIR so combineTool can find it
-        cp $(realpath {input.init_fit}) $DATACARD_DIR/higgsCombine_initialFit_$(basename {input.workspace} .root).MultiDimFit.mH{params.mass}.root
-
-        SET_ZERO_OPT=""
-        if [ -n "{params.set_parameters_zero}" ]; then
-            formatted_params=$(echo "{params.set_parameters_zero}" | tr ' ' '\\\\n' | sed '/^$/d' | sed 's/^r//' | sed 's/^/r/' | sed 's/$/=0/' | paste -sd, -)
-            if [ -n "$formatted_params" ]; then
-                SET_ZERO_OPT="--setParameters $formatted_params"
-            fi
-        fi
-
-        SET_RANGES_OPT=""
-        if [ -n "{params.set_parameters_ranges}" ]; then
-            formatted_params=$(echo "{params.set_parameters_ranges}" | tr ' ' '\\\\n' | sed '/^$/d' | sed 's/^r//' | sed 's/^/r/' | sed 's/$/=0,0/' | paste -sd: -)
-            if [ -n "$formatted_params" ]; then
-                SET_RANGES_OPT=":$formatted_params"
-            fi
-        fi
-
-        echo "[$(date)] Running fits per systematic"
-        cd $DATACARD_DIR && \
-            combineTool.py -M Impacts -d $(basename {input.workspace}) \
-            --doFits --robustFit 1 -m {params.mass} --parallel {threads} \
-            --redefineSignalPOIs r{params.signallabel} \
-            --setParameterRanges r{params.signallabel}={params.r_min},{params.r_max}$SET_RANGES_OPT \
-            $SET_ZERO_OPT \
-            -n $(basename {input.workspace} .root)
-        ) 2>&1 | tee {log} && \
-        cp $DATACARD_DIR/higgsCombine_paramFit_$(basename {input.workspace} .root)_*.root $OUT_DIR/ && \
-        cp $(realpath {input.init_fit}) $OUT_DIR/
-    """,
-    "gof_data": """
-        if [ "${SLURM_PROCID:-0}" -ne 0 ]; then
-            echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
-            exit 0
-        fi
-        LOG=$(pwd)/{log}
-        DATACARD_DIR=$(realpath $(dirname {input}))
-        OUT_FILE=$(realpath {output})
-        mkdir -p $(dirname $LOG)
-        mkdir -p $(dirname $OUT_FILE)
-        (
-        echo "[$(date)] Starting gof_data rule with signal {params.signallabel}"
-
-        SET_ZERO_OPT=""
-        if [ -n "{params.set_parameters_zero}" ]; then
-            formatted_params=$(echo "{params.set_parameters_zero}" | tr ' ' '\\n' | sed '/^$/d' | sed 's/^r//' | sed 's/^/r/' | sed 's/$/=0/' | paste -sd, -)
-            if [ -n "$formatted_params" ]; then
-                SET_ZERO_OPT="--setParameters $formatted_params"
-            fi
-        fi
-
-        cd $DATACARD_DIR && \
-            combine -M GoodnessOfFit $(basename {input}) \
-            -m {params.mass} \
-            --algo {params.gof_algo} \
-            $SET_ZERO_OPT \
-            -n _$(basename {input} .root)_{params.signallabel}_gof_data \
-            2>&1 | tee gof_data_$(basename {input} .root)_{params.signallabel}.txt && \
-            cp higgsCombine_$(basename {input} .root)_{params.signallabel}_gof_data.GoodnessOfFit.mH{params.mass}.root $OUT_FILE
-        echo "[$(date)] Completed gof_data rule with signal {params.signallabel}"
-        ) 2>&1 | tee {log}
-    """,
-    "gof_toys_chunk": """
-        if [ "${SLURM_PROCID:-0}" -ne 0 ]; then
-            echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
-            exit 0
-        fi
-        LOG=$(pwd)/{log}
-        DATACARD_DIR=$(realpath $(dirname {input}))
-        OUT_FILE=$(realpath {output})
-        mkdir -p $(dirname $LOG)
-        mkdir -p $(dirname $OUT_FILE)
-        (
-        echo "[$(date)] Starting gof_toys_chunk {wildcards.split_index} rule with signal {params.signallabel}"
-
-        SET_ZERO_OPT=""
-        if [ -n "{params.set_parameters_zero}" ]; then
-            formatted_params=$(echo "{params.set_parameters_zero}" | tr ' ' '\\n' | sed '/^$/d' | sed 's/^r//' | sed 's/^/r/' | sed 's/$/=0/' | paste -sd, -)
-            if [ -n "$formatted_params" ]; then
-                SET_ZERO_OPT="--setParameters $formatted_params"
-            fi
-        fi
-
-        cd $DATACARD_DIR
-        # Check if there are any nuisance parameters
-        TOYS_OPT="--toysFrequentist"
-        if [ "{has_nuisances}" = "0" ]; then
-            TOYS_OPT="--toysNoSystematics"
-        fi
-
-        combine -M GoodnessOfFit $(basename {input}) \
-            -m {params.mass} \
-            -t {params.toys_per_job} --algo {params.gof_algo} $TOYS_OPT \
-            -s {params.seed} \
-            $SET_ZERO_OPT \
-            -n _$(basename {input} .root)_{params.signallabel}_gof_toys_{wildcards.split_index} \
-            2>&1 | tee gof_toys_$(basename {input} .root)_{params.signallabel}_{wildcards.split_index}.txt && \
-            cp higgsCombine_$(basename {input} .root)_{params.signallabel}_gof_toys_{wildcards.split_index}.GoodnessOfFit.mH{params.mass}.{params.seed}.root $OUT_FILE
-        echo "[$(date)] Completed gof_toys_chunk {wildcards.split_index} rule with signal {params.signallabel}"
-        ) 2>&1 | tee {log}
-    """,
-    "gof": """
-        if [ "${SLURM_PROCID:-0}" -ne 0 ]; then
-            echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
-            exit 0
-        fi
-        LOG=$(pwd)/{log}
-        DATACARD_DIR=$(realpath $(dirname {input.data}))
-        OUT_FILE=$(realpath {output})
-        mkdir -p $(dirname $LOG)
-        mkdir -p $(dirname $OUT_FILE)
-        (
-        echo "[$(date)] Merging gof toys and plotting GoF saturated distribution"
-        cd $DATACARD_DIR && \
-            combineTool.py -M CollectGoodnessOfFit \
-            --input $(basename {input.data}) $(for f in {input.toys}; do basename $f; done) \
-            -o gof_$(basename {input.data} _gof_data__{params.signallabel}.root)_{params.signallabel}.json && \
-            plotGof.py gof_$(basename {input.data} _gof_data__{params.signallabel}.root)_{params.signallabel}.json \
-            --statistic {params.gof_algo} --mass {params.mass}.0 \
-            --output gof_plot && \
-            mv gof_plot.pdf $OUT_FILE
-        echo "[$(date)] Completed gof rule"
-        ) 2>&1 | tee {log}
-    """,
-    "fit_diagnostics_bonly": """
-        if [ "${SLURM_PROCID:-0}" -ne 0 ]; then
-            echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
-            exit 0
-        fi
-        LOG=$(pwd)/{log}
-        DATACARD_DIR=$(realpath $(dirname {input}))
-        OUT_BONLY=$(realpath {output.bonly})
-        OUT_DIFF_BONLY=$(realpath {output.diff_bonly})
-        mkdir -p $(dirname $LOG)
-        mkdir -p $(dirname $OUT_BONLY)
-        mkdir -p $(dirname $OUT_DIFF_BONLY)
-        (
-        echo "[$(date)] Starting fit_diagnostics_bonly rule with signal {params.signallabel}"
-
-        # B-only parameters
-        FREEZE_OPT_BONLY=""
-        if [ -n "{params.freeze_parameters}" ]; then
-            formatted_params=$(echo "{params.freeze_parameters} r{params.signallabel}" | tr ' ' '\\\\n' | sed '/^$/d' | sed 's/^r//' | sed 's/^/r/' | paste -sd, -)
-            FREEZE_OPT_BONLY="--freezeParameters $formatted_params"
-        else
-            FREEZE_OPT_BONLY="--freezeParameters r{params.signallabel}"
-        fi
-
-        SET_ZERO_OPT_BONLY=""
-        if [ -n "{params.set_parameters_zero}" ]; then
-            formatted_params=$(echo "{params.set_parameters_zero} r{params.signallabel}" | tr ' ' '\\\\n' | sed '/^$/d' | sed 's/^r//' | sed 's/^/r/' | sed 's/$/=0/' | paste -sd, -)
-            SET_ZERO_OPT_BONLY="--setParameters $formatted_params"
-        else
-            SET_ZERO_OPT_BONLY="--setParameters r{params.signallabel}=0"
-        fi
-
-        cd $DATACARD_DIR
-
-        echo "[$(date)] Running FitDiagnostics B-only"
-        combine -M FitDiagnostics $(basename {input}) \\
-            -m {params.mass} \\
-            --redefineSignalPOIs r{params.signallabel} \\
-            $SET_ZERO_OPT_BONLY \\
-            $FREEZE_OPT_BONLY \\
-            -n _$(basename {input} .root)_prefit_bonly \\
-            --saveShapes --saveWithUncertainties --plots
-
-        echo "[$(date)] Running diffNuisances B-only"
-        python3 $CMSSW_BASE/src/HiggsAnalysis/CombinedLimit/test/diffNuisances.py \\
-            -p r{params.signallabel} \\
-            -a fitDiagnostics_$(basename {input} .root)_prefit_bonly.root \\
-            -g diffNuisances_$(basename {input} .root)_prefit_bonly.root
-
-        mkdir -p fitDiagnostics_bonly
-        mv *prefit_bonly* fitDiagnostics_bonly/ 2>/dev/null || true
-        ) 2>&1 | tee {log} && \\
-        cp $DATACARD_DIR/fitDiagnostics_bonly/fitDiagnostics_$(basename {input} .root)_prefit_bonly.root $OUT_BONLY && \\
-        cp $DATACARD_DIR/fitDiagnostics_bonly/diffNuisances_$(basename {input} .root)_prefit_bonly.root $OUT_DIFF_BONLY
-    """,
-    "fit_diagnostics_sb": """
-        if [ "${SLURM_PROCID:-0}" -ne 0 ]; then
-            echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
-            exit 0
-        fi
-        LOG=$(pwd)/{log}
-        DATACARD_DIR=$(realpath $(dirname {input}))
-        OUT_SB=$(realpath {output.sb})
-        OUT_DIFF_SB=$(realpath {output.diff_sb})
-        mkdir -p $(dirname $LOG)
-        mkdir -p $(dirname $OUT_SB)
-        mkdir -p $(dirname $OUT_DIFF_SB)
-        (
-        echo "[$(date)] Starting fit_diagnostics_sb rule with signal {params.signallabel}"
-
-        # S+B parameters
-        FREEZE_OPT_SB=""
-        if [ -n "{params.freeze_parameters}" ]; then
-            formatted_params=$(echo "{params.freeze_parameters}" | tr ' ' '\\\\n' | sed '/^$/d' | sed 's/^r//' | sed 's/^/r/' | paste -sd, -)
-            FREEZE_OPT_SB="--freezeParameters $formatted_params"
-        fi
-
-        SET_ZERO_OPT_SB=""
-        if [ -n "{params.set_parameters_zero}" ]; then
-            formatted_params=$(echo "{params.set_parameters_zero} r{params.signallabel}" | tr ' ' '\\\\n' | sed '/^$/d' | sed 's/^r//' | sed 's/^/r/' | sed 's/$/=0/' | sed 's/r{params.signallabel}=0/r{params.signallabel}=1/' | paste -sd, -)
-            SET_ZERO_OPT_SB="--setParameters $formatted_params"
-        else
-            SET_ZERO_OPT_SB="--setParameters r{params.signallabel}=1"
-        fi
-
-        cd $DATACARD_DIR
-
-        echo "[$(date)] Running FitDiagnostics S+B"
-        combine -M FitDiagnostics $(basename {input}) \\
-            -m {params.mass} \\
-            --redefineSignalPOIs r{params.signallabel} \\
-            $SET_ZERO_OPT_SB \\
-            $FREEZE_OPT_SB \\
-            -n _$(basename {input} .root)_prefit_sb \\
-            --saveShapes --saveWithUncertainties --plots
-
-        echo "[$(date)] Running diffNuisances S+B"
-        python3 $CMSSW_BASE/src/HiggsAnalysis/CombinedLimit/test/diffNuisances.py \\
-            -p r{params.signallabel} \\
-            -a fitDiagnostics_$(basename {input} .root)_prefit_sb.root \\
-            -g diffNuisances_$(basename {input} .root)_prefit_sb.root
-
-        mkdir -p fitDiagnostics_sb
-        mv *prefit_sb* fitDiagnostics_sb/ 2>/dev/null || true
-        ) 2>&1 | tee {log} && \\
-        cp $DATACARD_DIR/fitDiagnostics_sb/fitDiagnostics_$(basename {input} .root)_prefit_sb.root $OUT_SB && \\
-        cp $DATACARD_DIR/fitDiagnostics_sb/diffNuisances_$(basename {input} .root)_prefit_sb.root $OUT_DIFF_SB
-    """,
-    "postfit": """
-        if [ "${SLURM_PROCID:-0}" -ne 0 ]; then
-            echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
-            exit 0
-        fi
-        LOG=$(pwd)/{log}
-        DATACARD_DIR=$(realpath $(dirname {input.workspace}))
-        OUT_FILE=$(realpath {output})
-        mkdir -p $(dirname $LOG)
-        mkdir -p $(dirname $OUT_FILE)
-        (
-        # Run postfit plot script from Snakemake workspace root (plot script path is relative to workspace root)
-        METADATA_FILE=$(echo "{params.metadata_template}" | sed "s|{channel}|{params.channel}|g")
-        python3 {params.plot_script} \\
-            -i {input.fit_result} \\
-            -o $DATACARD_DIR/plots/ \\
-            -c {params.channel} \\
-            -s {params.signal} \\
-            {params.ylog} \\
-            -m $METADATA_FILE
-        ) 2>&1 | tee {log} && \\
-        cp $DATACARD_DIR/plots/postfitplots__{params.signallabel}__fit_s.pdf $OUT_FILE
-    """
+CONDOR_ELIGIBLE_RULES = {
+    "likelihood_scan_snapshot",
+    "likelihood_scan_chunk",
+    "impacts_initial_fit",
+    "impacts_do_fits",
+    "gof_data",
+    "gof_toys_chunk",
+    "fit_diagnostics_bonly",
+    "fit_diagnostics_sb",
 }
+
+
+def extract_rule_shell(rule_name, snakefile_path=COMBINE_SNAKEFILE):
+    """Extract the `shell:` block for `rule_name` directly from `combine.smk`."""
+    if not os.path.exists(snakefile_path):
+        raise FileNotFoundError(f"Combine Snakefile not found: {snakefile_path}")
+    with open(snakefile_path, "r") as f:
+        content = f.read()
+
+    rule_match = re.search(rf"^rule\s+{re.escape(rule_name)}\s*:\s*$", content, re.MULTILINE)
+    if not rule_match:
+        return None
+
+    # Search only within this rule (up to the next top-level `rule `)
+    next_rule = re.search(r"^rule\s+\w+\s*:", content[rule_match.end():], re.MULTILINE)
+    rule_body = content[rule_match.end():rule_match.end() + next_rule.start()] if next_rule else content[rule_match.end():]
+
+    shell_match = re.search(r'^\s+shell:\s*\n\s+"""(.*?)^\s+"""', rule_body, re.MULTILINE | re.DOTALL)
+    if not shell_match:
+        return None
+    return textwrap.dedent(shell_match.group(1)).strip("\n")
+
+
+def get_condor_rules(config):
+    """Return the set of rules eligible for HTCondor submission."""
+    rules = set(CONDOR_ELIGIBLE_RULES)
+    extra = config.get("combine_condor_rules") or os.environ.get("COMBINE_CONDOR_RULES", "")
+    if isinstance(extra, str):
+        extra = [r.strip() for r in extra.split(",") if r.strip()]
+    rules.update(extra or [])
+    return rules
 
 def parse_datacard_shapes(datacard_path):
     """
@@ -686,6 +184,8 @@ def format_template(template, job_properties):
     if rule == "limits":
         fmt_dict["output.txt"] = outputs[0]
         fmt_dict["output.json"] = outputs[1]
+    elif rule == "impacts_do_fits":
+        fmt_dict["output.fits_dir"] = outputs[0]
     elif rule == "fit_diagnostics_bonly":
         fmt_dict["output.bonly"] = outputs[0]
         fmt_dict["output.diff_bonly"] = outputs[1]
@@ -704,8 +204,9 @@ def format_template(template, job_properties):
     cmd = template
     for _ in range(3):
         cmd = pattern.sub(replace_match, cmd)
-        
-    return cmd
+
+    # Unescape Snakemake double-braces (e.g. ${{SLURM_PROCID:-0}}, awk '{{print $2}}')
+    return cmd.replace("{{", "{").replace("}}", "}")
 
 def get_output_base_dir(job_properties):
     """
@@ -739,23 +240,13 @@ def main():
 
     # Determine if this rule should run on HTCondor or locally
     config = job_properties.get("config", {})
-    run_on_condor_val = config.get("run_on_condor", False)
+    default_condor = shutil.which("condor_submit") is not None
+    run_on_condor_val = config.get("run_on_condor", default_condor)
     run_on_condor = str(run_on_condor_val).lower() in ("true", "1", "yes")
 
-    CONDOR_ELIGIBLE_RULES = {
-        "likelihood_scan_snapshot",
-        "likelihood_scan_chunk",
-        "likelihood_scan",
-        "impacts_initial_fit",
-        "impacts_do_fits",
-        "gof_data",
-        "gof_toys_chunk",
-        "gof",
-        "fit_diagnostics_bonly",
-        "fit_diagnostics_sb"
-    }
+    condor_rules = get_condor_rules(config)
 
-    if not (run_on_condor and rule in CONDOR_ELIGIBLE_RULES):
+    if not (run_on_condor and rule in condor_rules):
         print(f"[submit_wrapper] Running rule '{rule}' locally on login node (run_on_condor={run_on_condor})...", file=sys.stderr)
         try:
             result = subprocess.run(["/bin/bash", jobscript], stdout=sys.stderr)
@@ -813,44 +304,19 @@ def main():
                         transfer_inputs.append(real_shape)
                         input_rel_paths.append(shape)
 
-    # 2. Process custom parameters (e.g. plot_script, metadata_template)
-    # For postfit_plot rule
-    if rule in ["postfit_plot", "postfit"]:
-        plot_script = params.get("plot_script")
-        if plot_script and os.path.exists(plot_script):
-            plot_script_norm = os.path.normpath(plot_script)
-            transfer_inputs.append(os.path.realpath(plot_script_norm))
-            input_rel_paths.append(plot_script_norm)
-            
-            # Transfer cmsstyle.py if it exists in the same directory
-            plot_dir = os.path.dirname(plot_script_norm)
-            cmsstyle_path = os.path.join(plot_dir, "cmsstyle.py")
-            if os.path.exists(cmsstyle_path):
-                transfer_inputs.append(os.path.realpath(cmsstyle_path))
-                input_rel_paths.append(cmsstyle_path)
-            
-        metadata_template = params.get("metadata_template")
-        channel = params.get("channel")
-        if metadata_template and channel:
-            metadata_file = metadata_template.replace("{channel}", channel)
-            metadata_file_norm = os.path.normpath(metadata_file)
-            if os.path.exists(metadata_file_norm):
-                transfer_inputs.append(os.path.realpath(metadata_file_norm))
-                input_rel_paths.append(metadata_file_norm)
-
-    # 3. Process impacts_collect rule inputs (transfer fit root files to execute node)
-    if rule == "impacts_collect":
-        workspace_path = os.path.normpath(inputs[0])
-        workspace_dir = os.path.dirname(workspace_path)
-        # Find all paramFit and initialFit root files
-        extra_inputs = glob.glob(os.path.join(workspace_dir, "higgsCombine_paramFit_*.root"))
-        extra_inputs += glob.glob(os.path.join(workspace_dir, "higgsCombine_initialFit_*.root"))
-        for extra in extra_inputs:
-            extra_norm = os.path.normpath(extra)
-            real_extra = os.path.realpath(extra_norm)
-            if real_extra not in transfer_inputs:
-                transfer_inputs.append(real_extra)
-                input_rel_paths.append(extra_norm)
+    # 2. Process auxiliary workspace files needed by Combine rules on worker nodes
+    if rule in ("impacts_initial_fit", "gof_toys_chunk", "fit_diagnostics_sb") and inputs:
+        workspace_dir = os.path.dirname(os.path.normpath(inputs[0]))
+        extra_patterns = ["*.txt"]
+        if rule == "fit_diagnostics_sb":
+            extra_patterns.append("shapes*.root")
+        for pat in extra_patterns:
+            for extra in sorted(glob.glob(os.path.join(workspace_dir, pat))):
+                extra_norm = os.path.normpath(extra)
+                real_extra = os.path.realpath(extra_norm)
+                if real_extra not in transfer_inputs:
+                    transfer_inputs.append(real_extra)
+                    input_rel_paths.append(extra_norm)
 
     # Make transfer inputs unique while preserving order
     seen = set()
@@ -862,12 +328,6 @@ def main():
         output_rel_paths.append(out_norm)
         
     output_transfers = list(output_rel_paths)
-    # Special case for impacts_do_fits: copy back the whole directory to get the fit root files
-    if rule == "impacts_do_fits":
-        workspace_path = os.path.normpath(inputs[0])
-        workspace_dir = os.path.dirname(workspace_path)
-        if workspace_dir and workspace_dir not in output_transfers:
-            output_transfers.append(workspace_dir)
 
     # Directories to create on execute node
     execute_dirs = set()
@@ -883,10 +343,10 @@ def main():
     wrapper_path = os.path.join(job_dir, f"job_{rule}_{jobid}.sh")
     jdl_path = os.path.join(job_dir, f"job_{rule}_{jobid}.jdl")
     
-    # Format the rule template shell command
-    rule_template = TEMPLATES.get(rule)
+    # Extract and format the rule shell command directly from src/stat_analysis/combine.smk
+    rule_template = extract_rule_shell(rule)
     if not rule_template:
-        print(f"Error: No shell template found for rule {rule}", file=sys.stderr)
+        print(f"Error: No shell block found for rule {rule} in {COMBINE_SNAKEFILE}", file=sys.stderr)
         sys.exit(1)
         
     rule_command = format_template(rule_template, job_properties)
@@ -932,12 +392,6 @@ def main():
         f.write("# Run the actual rule command\n")
         f.write(rule_command)
         f.write("\n")
-        f.write("echo '=================== POST-RUN DIR LISTING =================== '\n")
-        f.write("ls -la\n")
-        f.write("if [ -d output/v4_systematics_test/datacards/HHbb ]; then\n")
-        f.write("    ls -la output/v4_systematics_test/datacards/HHbb\n")
-        f.write("fi\n")
-        f.write("echo '=========================================================== '\n")
         
     os.chmod(wrapper_path, 0o755)
     
