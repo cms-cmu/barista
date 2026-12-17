@@ -88,6 +88,18 @@ setup_coffea4bees:
     - echo "Cloning coffea4bees from branch '$COFFEA4BEES_BRANCH'"
     - git clone --depth=1 --branch $COFFEA4BEES_BRANCH https://${DEPLOY_TOKEN_USERNAME_COFFEA4BEES}:${DEPLOY_TOKEN_PASSWORD_COFFEA4BEES}@gitlab.cern.ch/cms-cmu/coffea4bees.git coffea4bees/
     - ls coffea4bees/
+    # Fetch pinned CoReNet package (or CORENET_REF override) into .corenet/
+    - |
+      RESOLVED_CORENET_REF="${CORENET_REF:-}"
+      if [ -z "$RESOLVED_CORENET_REF" ] && [ -f software/corenet_ref.txt ]; then
+        RESOLVED_CORENET_REF=$(tr -d '[:space:]' < software/corenet_ref.txt)
+      fi
+      if [ -n "$RESOLVED_CORENET_REF" ]; then
+        echo "Fetching CoReNet at ref $RESOLVED_CORENET_REF"
+        mkdir -p ".corenet/${RESOLVED_CORENET_REF}"
+        curl -fsSL "https://github.com/cms-cmu/CoReNet/archive/${RESOLVED_CORENET_REF}.tar.gz" \
+          | tar -xz --strip-components=1 -C ".corenet/${RESOLVED_CORENET_REF}"
+      fi
     # Bootstrap Pixi environment
     - echo "Installing Pixi and dependencies"
     - export PIXI_NO_PATH_UPDATE=1
@@ -98,6 +110,7 @@ setup_coffea4bees:
     paths:
       - coffea4bees/
       - proxy/
+      - .corenet/
       - .pixi/
       - .pixi-bin/
     expire_in: 4 hours
@@ -118,6 +131,17 @@ setup_coffea4bees:
     - set -o pipefail
     - export CONTAINER_PYTHON=$(which python)
     - export PATH="$PWD/.pixi-bin/bin:$PATH"
+    - |
+      if [ -d "$PWD/CoReNet/src/corenet" ]; then
+        export PYTHONPATH="$PWD/CoReNet/src:${PYTHONPATH:-}"
+      else
+        for _cn in "$PWD"/.corenet/*/src; do
+          if [ -d "$_cn/corenet" ]; then
+            export PYTHONPATH="$_cn:${PYTHONPATH:-}"
+            break
+          fi
+        done
+      fi
     - if [ -f ./proxy/x509_proxy ]; then export X509_USER_PROXY="$PWD/proxy/x509_proxy"; echo "Configured X509_USER_PROXY=$X509_USER_PROXY"; fi
     - echo "Checking output directory"
     - ls $CI_PROJECT_PATH/output/ || true
@@ -189,6 +213,17 @@ setup_bbreww:
     - set -o pipefail
     - export CONTAINER_PYTHON=$(which python)
     - export PATH="$PWD/.pixi-bin/bin:$PATH"
+    - |
+      if [ -d "$PWD/CoReNet/src/corenet" ]; then
+        export PYTHONPATH="$PWD/CoReNet/src:${PYTHONPATH:-}"
+      else
+        for _cn in "$PWD"/.corenet/*/src; do
+          if [ -d "$_cn/corenet" ]; then
+            export PYTHONPATH="$_cn:${PYTHONPATH:-}"
+            break
+          fi
+        done
+      fi
     - if [ -f ./proxy/x509_proxy ]; then export X509_USER_PROXY="$PWD/proxy/x509_proxy"; echo "Configured X509_USER_PROXY=$X509_USER_PROXY"; fi
     - echo "Checking output directory"
     - ls $CI_PROJECT_PATH/output/ || true

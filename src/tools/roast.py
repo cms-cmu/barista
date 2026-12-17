@@ -817,7 +817,16 @@ def roast_ssh(cfg: dict, r: dict, host: str) -> str:
 
 
 def ssh_run(target: str, script: str, check=True, capture=True) -> subprocess.CompletedProcess:
-    """Run a bash script on a remote host via stdin (no quoting games)."""
+    """Run a bash script on a host via stdin (no quoting games).
+
+    When the target resolves to this node, run it directly instead.  The ssh loopback
+    would otherwise demand a key in ~/.ssh/authorized_keys and an unlocked agent merely
+    to open a shell on the machine we are already running on -- and every caller below
+    (checkout, submit, status, clean) would fail without them.  That is why `roast
+    checkout --host falcon` never worked when driven from falcon itself.
+    """
+    if _is_local(target):
+        return sh(["bash", "-s"], check=check, capture=capture, input=script)
     return sh(["ssh", *ssh_opts(target), target, "bash -s"], check=check, capture=capture, input=script)
 
 
@@ -831,10 +840,26 @@ def _is_local(target: str) -> bool:
         return False
 
 
+def _remote_path(target: str, path: str) -> str:
+    """Address `path` on `target` for scp/rsync/git.
+
+    A bare, ~-expanded local path when the target is this node: the `user@host:/path`
+    form routes scp, rsync and git through the ssh transport, which on a loopback needs
+    credentials that a purely local copy has no business requiring.
+    """
+    return os.path.expanduser(path) if _is_local(target) else f"{target}:{path}"
+
+
+def _rsync_transport(target: str) -> list[str]:
+    """`-e ssh ...` for a remote target, nothing for a local one (rsync ignores it there)."""
+    return [] if _is_local(target) else ["-e", "ssh " + " ".join(ssh_opts(target))]
+
+
 def _run(target: str, script: str, check=True, capture=True) -> subprocess.CompletedProcess:
-    """Run a bash script locally if target is this node, otherwise via SSH."""
-    if _is_local(target):
-        return sh(["bash", "-s"], check=check, capture=capture, input=script)
+    """Run a bash script locally if target is this node, otherwise via SSH.
+
+    Kept for its existing callers; ssh_run now makes the same choice itself.
+    """
     return ssh_run(target, script, check=check, capture=capture)
 
 
@@ -843,6 +868,12 @@ def scp_to(target: str, srcs: list[Path], dst: str) -> None:
     # re-shipping it with a fresh mtime on every submit/resume made snakemake regenerate those
     # configs and rerun every processor job downstream of them.
     # On clusters without scp (e.g. PSC Bridges-2), stream a tar archive over ssh.
+    if _is_local(target):
+        dst_dir = Path(os.path.expanduser(dst))
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        for s in srcs:
+            shutil.copy2(s, dst_dir / s.name)  # copy2 keeps mtime, as scp -p does
+        return
     if "bridges2" in target or "psc.edu" in target:
         import io
         import tarfile
@@ -853,7 +884,7 @@ def scp_to(target: str, srcs: list[Path], dst: str) -> None:
         cmd = ["ssh", *ssh_opts(target), target, f"mkdir -p {rq(dst)} && tar -xf - -C {rq(dst)}"]
         subprocess.run(cmd, input=buf.getvalue(), check=True)
         return
-    sh(["scp", "-q", "-p", *ssh_opts(target), *map(str, srcs), f"{target}:{dst}"])
+    sh(["scp", "-q", "-p", *ssh_opts(target), *map(str, srcs), _remote_path(target, dst)])
 
 
 def rq(path: str) -> str:
@@ -1652,6 +1683,7 @@ def cmd_new(args) -> None:
     d.mkdir(parents=True)
     # Verbatim, or merged over its `base:` chain; {roast_id} is resolved at run time via --config roast_id
     config_bases = capture_config(config_src, d / "config.yml")
+    corenet_ref = _read_corenet_ref()
 
     r = {
         "id": rid,
@@ -1661,6 +1693,7 @@ def cmd_new(args) -> None:
         "owner": cfg.get("owner", getpass.getuser()),
         "barista": {"sha": barista_sha, "origin": barista_origin, "web": gitlab_web(barista_origin)},
         "coffea4bees": {"sha": c4b_sha, "origin": c4b_origin, "web": gitlab_web(c4b_origin)},
+        **({"corenet_ref": corenet_ref} if corenet_ref else {}),
         "config": {"source": str(config_src), "captured": "config.yml", "sha256": sha256_file(d / "config.yml"),
                    **({"base": config_bases} if config_bases else {}),
                    **({"validation": validation_summary} if validation_summary else {})},
@@ -1684,8 +1717,42 @@ def cmd_new(args) -> None:
     info(f"next: {TOOL} checkout {rid}")
 
 
+def _read_corenet_ref(root: Path = ROOT) -> str:
+    """Return the pinned CoReNet ref (local CoReNet HEAD if cloned, else software/corenet_ref.txt)."""
+    local_git = root / "CoReNet" / ".git"
+    if local_git.exists():
+        res = subprocess.run(["git", "-C", str(root / "CoReNet"), "rev-parse", "HEAD"], capture_output=True, text=True)
+        if res.returncode == 0 and res.stdout.strip():
+            return res.stdout.strip()
+    ref_file = root / "software" / "corenet_ref.txt"
+    if ref_file.is_file():
+        return ref_file.read_text().strip()
+    return ""
+
+
+def _corenet_prefetch_snippet(ref: str, ref_tree: str = "") -> str:
+    """Shell snippet to populate .corenet/<ref>/src/corenet on a checkout."""
+    if not ref:
+        return ""
+    q_ref = shlex.quote(ref)
+    copy_from_ref = ""
+    if ref_tree:
+        q_src = shlex.quote(f"{ref_tree}/.corenet/{ref}")
+        copy_from_ref = f"elif [ -d {q_src}/src/corenet ]; then mkdir -p .corenet && cp -a {q_src} .corenet/{q_ref}; "
+    return (
+        f"if [ ! -d .corenet/{q_ref}/src/corenet ]; then "
+        f"if false; then :; {copy_from_ref}"
+        f"else mkdir -p .corenet/{q_ref}.tmp.$$ && "
+        f"curl -fsSL https://github.com/cms-cmu/CoReNet/archive/{q_ref}.tar.gz "
+        f"| tar -xz --strip-components=1 -C .corenet/{q_ref}.tmp.$$ && "
+        f"mv -f .corenet/{q_ref}.tmp.$$ .corenet/{q_ref} || rm -rf .corenet/{q_ref}.tmp.$$; fi; fi"
+    )
+
+
 def _checkout_script(hc: dict, r: dict, ckpt: str) -> str:
     ref = hc["reference"]
+    cn_line = _corenet_prefetch_snippet(r.get("corenet_ref", ""), ref)
+    cn_block = f"\n        {cn_line}" if cn_line else ""
     return textwrap.dedent(f"""\
         set -euo pipefail
         CK={rq(ckpt)}
@@ -1702,7 +1769,7 @@ def _checkout_script(hc: dict, r: dict, ckpt: str) -> str:
         (cd coffea4bees && git remote set-url origin {shlex.quote(r['coffea4bees']['origin'])})
         if [ -s {rq(ref + '/proxy/x509_proxy')} ] && [ ! -s proxy/x509_proxy ]; then
             mkdir -p proxy && cp -p {rq(ref + '/proxy/x509_proxy')} proxy/x509_proxy 2>/dev/null || true
-        fi
+        fi{cn_block}
         echo "prepared $CK"
     """)
 
@@ -1798,9 +1865,11 @@ def _checkout_nautilus(cfg: dict, r: dict, ckpt: str, host: str = "nautilus", re
 
     info(f"[{host}] preparing {ckpt}" + (" (render-only)" if render_only else ""))
 
-    setup_cmd = f"mkdir -p {ckpt}/roasts/{r['id']} {ckpt}/logs /workspace/users/{user}/.kube"
+    cn_ref = r.get("corenet_ref", "")
+    cn_setup = f" && cd {ckpt} && {_corenet_prefetch_snippet(cn_ref, ref)}" if cn_ref else ""
+    setup_cmd = f"mkdir -p {ckpt}/roasts/{r['id']} {ckpt}/logs /workspace/users/{user}/.kube{cn_setup}"
     copy_script = f"""
-    for item in proxy run_container runner.py pixi.toml pixi.lock; do
+    for item in proxy run_container runner.py pixi.toml pixi.lock .corenet; do
         if [ -e "{ref}/$item" ] && [ ! -e "{ckpt}/$item" ]; then
             cp -al "{ref}/$item" "{ckpt}/$item" 2>/dev/null || cp -r "{ref}/$item" "{ckpt}/$item"
         fi
@@ -2097,9 +2166,11 @@ def cmd_checkout(args) -> None:
         # Ship the exact objects from here: works even if the remote's reference
         # tree never saw these commits and cannot reach GitLab non-interactively.
         info(f"[{host}] pushing pinned commits")
-        git_ssh = _git_ssh_args(target)
-        sh(["git", *git_ssh, "push", "-q", f"{target}:{ckpt}", f"{r['barista']['sha']}:refs/roasts/{r['id']}"], cwd=ROOT)
-        sh(["git", *git_ssh, "push", "-q", f"{target}:{ckpt}/coffea4bees", f"{r['coffea4bees']['sha']}:refs/roasts/{r['id']}"],
+        git_ssh = [] if _is_local(target) else _git_ssh_args(target)
+        sh(["git", *git_ssh, "push", "-q", _remote_path(target, ckpt),
+            f"{r['barista']['sha']}:refs/roasts/{r['id']}"], cwd=ROOT)
+        sh(["git", *git_ssh, "push", "-q", _remote_path(target, f"{ckpt}/coffea4bees"),
+            f"{r['coffea4bees']['sha']}:refs/roasts/{r['id']}"],
            cwd=ROOT / "coffea4bees")
         res = ssh_run(target, _finish_checkout_script(r, ckpt))
         print(res.stdout.strip())
@@ -3205,7 +3276,7 @@ def cmd_pull(args) -> None:
                 save_roast(r)
             continue
         target = roast_ssh(cfg, r, host)
-        src = f"{target}:{ckpt}/{rel}/"
+        src = _remote_path(target, f"{ckpt}/{rel}/")
         cmd = ["rsync", "-a", "--progress", "--exclude=*_test", "--exclude=*_test/"]
         if not args.include_test:
             pass
@@ -3220,7 +3291,7 @@ def cmd_pull(args) -> None:
             cmd += ["--include=*/", "--exclude=*"]
         if args.dry_run:
             cmd += ["-n", "-v"]
-        cmd += ["-e", "ssh " + " ".join(ssh_opts(target)), src, str(dst) + "/"]
+        cmd += [*_rsync_transport(target), src, str(dst) + "/"]
         info(f"[{host}] {' '.join(shlex.quote(c) for c in cmd[1:-2])} ...")
         info(f"[{host}] {src} -> {dst}/")
         res = subprocess.run(cmd, text=True)
@@ -3728,7 +3799,7 @@ def _rsync_from(target: str, ckpt: str, rel_paths: list[str], dest_root: Path) -
     a file already present with the same size and mtime is not transferred again."""
     dest_root.mkdir(parents=True, exist_ok=True)
     cmd = ["rsync", "-a", "-v", "--files-from=-",
-           "-e", "ssh " + " ".join(ssh_opts(target)), f"{target}:{ckpt}/", str(dest_root) + "/"]
+           *_rsync_transport(target), _remote_path(target, f"{ckpt}/"), str(dest_root) + "/"]
     res = subprocess.run(cmd, text=True, input="\n".join(rel_paths) + "\n")
     if res.returncode != 0:
         die(f"rsync failed ({res.returncode})")

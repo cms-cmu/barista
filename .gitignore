@@ -202,6 +202,8 @@ notes/
 inputs/
 coffea4bees
 bbreww
+CoReNet
+.corenet
 agent/
 .claude/
 .gemini/
