@@ -727,11 +727,15 @@ class HCRMultiModelEval(Model):
 
     def evaluate(self, batch: BatchType) -> BatchType:
         n = len(next(iter(batch.values())))
-        # Move inputs to device once per batch, shared read-only across folds
-        gpu_inputs = [
-            batch[k].to(self._device, non_blocking=True)
-            for k in (Input.CanJet, Input.NotCanJet, Input.ancillary)
-        ]
+        # Move HCR inputs to device once per batch, shared read-only across HCR folds
+        gpu_inputs = (
+            [
+                batch[k].to(self._device, non_blocking=True)
+                for k in (Input.CanJet, Input.NotCanJet, Input.ancillary)
+            ]
+            if any(m._corenet is None for m in self._models)
+            else None
+        )
         accum: dict[str, torch.Tensor] = {}
         counts = torch.zeros(n, dtype=torch.int32)
 
@@ -739,22 +743,25 @@ class HCRMultiModelEval(Model):
             selection = model_eval._splitter.split(batch)[SplitterKeys.validation]
             if not torch.any(selection):
                 continue
-            sel_gpu = selection.to(self._device, non_blocking=True)
-            # Clone sliced inputs because HCR.dataPrep mutates CanJet/NotCanJet in-place
-            sub_inputs = [t[sel_gpu].clone() for t in gpu_inputs]
-            with _amp_autocast(self._device):
-                c, q = model_eval._nn(*sub_inputs)
-            c, q = c.float(), q.float()
-            c_prob = F.softmax(c, dim=1).cpu()
-            q_prob = F.softmax(q, dim=1).cpu()
-            output = {
-                "q_1234": q_prob[:, 0],
-                "q_1324": q_prob[:, 1],
-                "q_1423": q_prob[:, 2],
-            }
-            for i, label in enumerate(model_eval._classes):
-                output[f"p_{label}"] = c_prob[:, i]
-            mapped = map_batch(model_eval._mapping, output)
+            if model_eval._corenet is not None:
+                mapped = model_eval._evaluate_corenet(batch, selection)
+            else:
+                sel_gpu = selection.to(self._device, non_blocking=True)
+                # Clone sliced inputs because HCR.dataPrep mutates CanJet/NotCanJet in-place
+                sub_inputs = [t[sel_gpu].clone() for t in gpu_inputs]
+                with _amp_autocast(self._device):
+                    c, q = model_eval._nn(*sub_inputs)
+                c, q = c.float(), q.float()
+                c_prob = F.softmax(c, dim=1).cpu()
+                q_prob = F.softmax(q, dim=1).cpu()
+                output = {
+                    "q_1234": q_prob[:, 0],
+                    "q_1324": q_prob[:, 1],
+                    "q_1423": q_prob[:, 2],
+                }
+                for i, label in enumerate(model_eval._classes):
+                    output[f"p_{label}"] = c_prob[:, i]
+                mapped = map_batch(model_eval._mapping, output)
             sel_cpu = selection.cpu()
             for k, v in mapped.items():
                 if k not in accum:
