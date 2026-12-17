@@ -81,6 +81,8 @@ DEFAULT_CPU_RULES = {
     "check_cutflow",
     "run_two_stage_closure",
     "two_stage_closure",
+    "convert_hist_to_json",
+    "stat_summary",
 }
 
 _CPU_RULE_PATTERNS = (
@@ -89,7 +91,12 @@ _CPU_RULE_PATTERNS = (
     "make_jcm",
     "make_plots",
     "merge_",
+    "merging_",
     "merging_coffea",
+    "check_cutflow",
+    "cutflow",
+    "phaseb_validation",
+    "select_ttbar",
     "a1_",
     "a2_",
     "a3_",
