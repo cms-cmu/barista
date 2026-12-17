@@ -632,6 +632,41 @@ def _resolve_transitive_roast_input(
     return rid
 
 
+def _active_classifiers(cfg: dict) -> set[str] | None:
+    """Return configured classifier names when explicitly specified, else None."""
+    raw = cfg.get("classifiers")
+    if raw is None:
+        raw = cfg.get("classifier")
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        items = [c.strip() for c in raw.split() if c.strip()]
+    elif isinstance(raw, (list, tuple, set)):
+        items = [str(c).strip() for c in raw if str(c).strip()]
+    else:
+        return None
+    return set(items) if items else None
+
+
+def _resolve_svb_binning_roasts(cfg: dict, aliases: dict[str, str]) -> dict[str, str]:
+    """Resolve upstream roast IDs from any configured svb_binning_file paths."""
+    candidates: list[tuple[str, Any]] = [("svb_binning_file", cfg.get("svb_binning_file"))]
+    analysis_sub = (cfg.get("analysis_config") or {}).get("config")
+    if isinstance(analysis_sub, dict):
+        candidates.append(("analysis_config.config.svb_binning_file", analysis_sub.get("svb_binning_file")))
+    phase_a3 = ((cfg.get("phaseA_3") or {}).get("analysis") or {}).get("config")
+    if isinstance(phase_a3, dict):
+        candidates.append(("phaseA_3.analysis.config.svb_binning_file", phase_a3.get("svb_binning_file")))
+
+    resolved: dict[str, str] = {}
+    for key_path, val in candidates:
+        if isinstance(val, str) and val.strip():
+            rid = _resolve_input_roast_id(val, aliases)
+            if rid:
+                resolved[key_path] = rid
+    return resolved
+
+
 def audit_upstream_roasts_consistency(cfg: dict, repo_root: Path, issues: list[Issue]) -> None:
     """Audit intra-config and transitive upstream roast consistency."""
     inputs = cfg.get("inputs")
@@ -639,8 +674,9 @@ def audit_upstream_roasts_consistency(cfg: dict, repo_root: Path, issues: list[I
         inputs = {}
 
     aliases = _parse_upstream_aliases(inputs.get("upstream_roasts"))
+    active_clfs = _active_classifiers(cfg)
 
-    # (a) Intra-config SvB / SvB_MA / nominal consistency
+    # (a) Intra-config SvB / SvB_MA / nominal / svb_binning_file consistency
     if aliases:
         tracked_keys = (
             "SvB",
@@ -675,26 +711,49 @@ def audit_upstream_roasts_consistency(cfg: dict, repo_root: Path, issues: list[I
                 suggestion="Align inputs.SvB_MA and inputs.SvB_MA_model to the same nominal roast",
             ))
 
-        svb_nominal_keys = [
-            k for k in ("SvB", "SvB_model", "SvB_MA", "SvB_MA_model", "nominal_hists") if k in resolved
-        ]
-        if len({resolved[k] for k in svb_nominal_keys}) > 1:
-            svb_keys = [k for k in ("SvB", "SvB_model", "SvB_MA", "SvB_MA_model") if k in resolved]
+        binning_resolved = _resolve_svb_binning_roasts(cfg, aliases)
+        if len(set(binning_resolved.values())) > 1:
+            details = ", ".join(f"{k}={v}" for k, v in binning_resolved.items())
+            issues.append(Issue(
+                severity="ERROR",
+                category="CONSISTENCY",
+                key="svb_binning_file",
+                message=f"svb_binning_file resolves to different upstream roasts across sections: {details}",
+                suggestion="Ensure all svb_binning_file entries point to the same upstream roast",
+            ))
+
+        active_svb_keys: list[str] = []
+        if active_clfs is None or "SvB" in active_clfs:
+            active_svb_keys.extend(k for k in ("SvB", "SvB_model") if k in resolved)
+        if active_clfs is None or "SvB_MA" in active_clfs:
+            active_svb_keys.extend(k for k in ("SvB_MA", "SvB_MA_model") if k in resolved)
+
+        svb_nominal_map: dict[str, str] = {k: resolved[k] for k in active_svb_keys}
+        if "nominal_hists" in resolved:
+            svb_nominal_map["nominal_hists"] = resolved["nominal_hists"]
+        if binning_resolved:
+            svb_nominal_map["svb_binning_file"] = next(iter(binning_resolved.values()))
+
+        if len(set(svb_nominal_map.values())) > 1:
             consistent = False
-            if "nominal_hists" in resolved and svb_keys:
+            if "nominal_hists" in resolved and active_svb_keys:
                 nom_rid = resolved["nominal_hists"]
-                svb_origins = {k: _resolve_transitive_roast_input(repo_root, resolved[k], k) for k in svb_keys}
-                nom_origins = {k: _resolve_transitive_roast_input(repo_root, nom_rid, k) for k in svb_keys}
-                if len(set(svb_origins.values())) == 1 and svb_origins == nom_origins:
+                svb_origins = {k: _resolve_transitive_roast_input(repo_root, resolved[k], k) for k in active_svb_keys}
+                nom_origins = {k: _resolve_transitive_roast_input(repo_root, nom_rid, k) for k in active_svb_keys}
+                binning_ok = (
+                    not binning_resolved
+                    or all(rid == nom_rid for rid in binning_resolved.values())
+                )
+                if len(set(svb_origins.values())) == 1 and svb_origins == nom_origins and binning_ok:
                     consistent = True
             if not consistent:
-                details = ", ".join(f"{k}={resolved[k]}" for k in svb_nominal_keys)
+                details = ", ".join(f"{k}={v}" for k, v in svb_nominal_map.items())
                 issues.append(Issue(
                     severity="ERROR",
                     category="CONSISTENCY",
                     key="inputs.upstream_roasts",
                     message=f"Nominal/SvB inputs resolve to different upstream roasts: {details}",
-                    suggestion="Ensure SvB, SvB_MA, and nominal_hists all point to the same nominal roast",
+                    suggestion="Ensure active SvB/SvB_MA inputs, svb_binning_file, and nominal_hists all point to the same nominal roast",
                 ))
 
         ref_key = next(
