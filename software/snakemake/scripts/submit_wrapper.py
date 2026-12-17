@@ -11,11 +11,7 @@ from snakemake.utils import read_job_properties
 COMBINE_SNAKEFILE = os.path.join("src", "stat_analysis", "combine.smk")
 
 CONDOR_ELIGIBLE_RULES = {
-    "likelihood_scan_snapshot",
-    "likelihood_scan_chunk",
-    "impacts_initial_fit",
     "impacts_do_fits",
-    "gof_data",
     "gof_toys_chunk",
     "fit_diagnostics_bonly",
     "fit_diagnostics_sb",
