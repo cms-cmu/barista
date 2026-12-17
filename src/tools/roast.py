@@ -2413,7 +2413,7 @@ def _nautilus_bootstrap_block(r: dict, ckpt: str, ref: str) -> str:
             f"{indent}    echo \"[bootstrap] fetching barista {barista_sha[:7]} from {b_url}\"",
             f"{indent}    python3 -c 'import io, sys, tarfile, urllib.request; "
             f"data = urllib.request.urlopen(sys.argv[1], timeout=120).read(); "
-            f"skip = (\"roasts/\", \"src/data/\", \"docs/\"); "
+            f"skip = (\"roasts/\", \"docs/\"); "
             f"tf = tarfile.open(fileobj=io.BytesIO(data), mode=\"r:gz\"); "
             f"members = []; "
             f"["
@@ -2433,7 +2433,7 @@ def _nautilus_bootstrap_block(r: dict, ckpt: str, ref: str) -> str:
             f"{indent}    mkdir -p {shlex.quote(ckpt)}/coffea4bees",
             f"{indent}    python3 -c 'import io, sys, tarfile, urllib.request; "
             f"data = urllib.request.urlopen(sys.argv[1], timeout=120).read(); "
-            f"skip = (\"jet_clustering/\", \"archive/\", \"metadata/weights/\", \"metadata/friends/\", \"analysis/trigger_emulator/data/\", \"hemisphere_mixing/\"); "
+            f"skip = (\"jet_clustering/\", \"archive/\", \"analysis/trigger_emulator/data/\", \"hemisphere_mixing/\"); "
             f"tf = tarfile.open(fileobj=io.BytesIO(data), mode=\"r:gz\"); "
             f"members = []; "
             f"["
