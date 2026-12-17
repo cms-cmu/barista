@@ -235,6 +235,8 @@ docs/prod/*
 # republish, and publish already skips it when listing a roast's pages.  The manifest records
 # what was published and when, so the page is reproducible from it.
 roasts/*/index.html
+roasts/*/synthesis.html
+roasts/*/synthesis.json
 
 # default output dir of src/tools/repo_activity.py
 repo_activity_output/

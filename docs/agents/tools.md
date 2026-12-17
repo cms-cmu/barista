@@ -127,8 +127,11 @@ Full flag details are in [roast-cli.md](../reference/roast-cli.md).
 | `bin/roast status <id>` / `monitor` | Show step states or run the live monitor loop. |
 | `bin/roast log <id>` / `attach <id>` | Print step logs or attach to the remote tmux session. |
 | `bin/roast pull <id>` / `pourover <id>` | Sync outputs locally or open `pourOver.py` on roast plots. |
-| `bin/roast publish <id>` / `archive <id>` | Publish CERNBox index/notes or archive outputs to EOS. |
+| `bin/roast publish <id>` / `archive <id>` | Publish CERNBox index/notes (+ Synthesis slide deck) or archive outputs to EOS. |
 | `bin/roast clean <id>` / `rm <id>` | Remove remote checkouts or delete a roast entry. |
+
+**Synthesis slide deck (`src/tools/roast_synthesis.py`):** `bin/roast publish` automatically resolves `coffea4bees/workflows/config/synthesis_<analysis>.json` (or `--synthesis <path>`) against published `.png`/`.svg` files under `output/`, embeds an inline **Synthesis** carousel in `index.html`, and uploads standalone `synthesis.html` (with Print/PDF and side-by-side workflow **Compare ⇄**) plus `synthesis.json`.
+- **To add or change Synthesis plots:** edit `coffea4bees/workflows/config/synthesis_<analysis>.json` (keep each slide's `id` stable so cross-roast comparison aligns slides; use `*` for single-segment wildcards and `**` for recursive paths; missing phases are skipped automatically), then refresh an existing published roast with `bin/roast publish <id> --docs-only`.
 
 ## 11. Data Movement
 

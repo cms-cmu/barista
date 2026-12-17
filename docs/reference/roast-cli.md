@@ -208,6 +208,49 @@ bin/roast publish <id> [options]
 | `-n`, `--dry-run` | List files that would be published without copying. |
 | `--analysis <name>` | Override analysis destination (e.g. `HH4b`, `ttHbb`, `HH4b_lowpt`). |
 | `--category <name>` | Override or set the catalogue family for this roast. |
+| `--synthesis <path>` | Path to a custom Synthesis slide spec JSON (default: `coffea4bees/workflows/config/synthesis_<analysis>.json`). |
+
+### Synthesis Slides
+
+When a slide specification (`synthesis_<analysis>.json`, or `--synthesis <path>`) is found for the roast's analysis, `bin/roast publish` automatically builds and publishes a **Synthesis** slide deck alongside `index.html`:
+
+- **Inline Synthesis card on `index.html`**: interactive slide carousel with Prev/Next navigation, slide pills, click-to-zoom lightbox, and links back to each slide's full gallery or summary page.
+- **Standalone deck (`synthesis.html`)**: full-screen presentation view supporting keyboard shortcuts (`←`/`→`/`Space` to navigate, `G` for all-slides overview), **Print / Save PDF** (landscape, one slide per page via `@media print`), and **Compare ⇄** mode.
+- **Workflow comparison (`synthesis.json`)**: click **Compare ⇄** in `synthesis.html` (or open `synthesis.html?compare=<other_roast_id>`) and enter any sibling roast ID published under the same analysis directory. Matching slides are aligned by slide `id` and shown side-by-side.
+
+#### Adding or changing plots in Synthesis
+
+Edit the per-analysis JSON manifest (e.g. `coffea4bees/workflows/config/synthesis_ttHbb.json`, or create `synthesis_HH4b.json`):
+
+```json
+{
+  "analysis": "ttHbb",
+  "slides": [
+    {
+      "id": "stats_inclusive",
+      "phase": "Phase F2",
+      "title": "Combine Fit & Impacts — Inclusive",
+      "subtitle": "Pre-fit, S+B post-fit, likelihood scan, and top nuisance impacts",
+      "plots": [
+        {
+          "label": "Post-fit S+B (Inclusive)",
+          "glob": "**/PhaseF_2_stats/inclusive/postfit/plots/postfitplots__ttHbb__fit_s.png"
+        }
+      ],
+      "summary_link": "**/PhaseF_2_stats/summary.html"
+    }
+  ]
+}
+```
+
+- **`id`**: stable identifier used to align slides when comparing two roasts side-by-side. Keep `id` consistent across edits.
+- **`plots`**: 1–4 `{label, glob}` entries matched against published `.png`/`.svg` paths under `output/`. Single `*` matches within one directory segment; `**` matches across directories. Slides with zero matched plots (e.g., phases not run in a partial roast) are skipped automatically.
+- **`summary_link`** *(optional)*: glob matched against published `.html` pages to add a direct link to the source gallery or summary dashboard.
+- **Refresh an already-published roast** without re-copying plots:
+
+```bash
+bin/roast publish <id> --docs-only
+```
 
 ---
 

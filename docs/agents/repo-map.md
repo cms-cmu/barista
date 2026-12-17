@@ -63,7 +63,7 @@ Top-level modules: `src/aktools.py` (Awkward helpers), `src/compat.py` (Coffea `
 | `src/storage/` | Local and EOS/XRootD filesystem abstractions (`eos.py`: `EOS`, `EOSError`) |
 | `src/system/` | Deprecated compatibility shim forwarding `eos.py` to `src/storage/` |
 | `src/tests/` | Unit test suite (`run_unit_tests.py`, `roast.py`, `eos_error.py`, `stat_analysis.py`, `test_*.py`) |
-| `src/tools/` | CLI tools (`roast.py`, `generate_subprojects_ci.py`, `validate_config.py`, `config_layering.py`, `condor_monitor.py`, `slurm_monitor.py`, `merge_coffea_files.py`, `make_dataset_yml.py`, `get_das_info.py`) |
+| `src/tools/` | CLI tools (`roast.py`, `roast_synthesis.py`, `generate_subprojects_ci.py`, `validate_config.py`, `config_layering.py`, `condor_monitor.py`, `slurm_monitor.py`, `merge_coffea_files.py`, `make_dataset_yml.py`, `get_das_info.py`) |
 | `src/utils/` | Generic helpers (`addhash.py`, `argparser.py`, `fix_eos.py`, `json.py`, `regex.py`, `string.py`, `wrapper.py`) |
 | `src/workflows/` | Core CI Snakemake files (`Snakefile_testCI`, `gitlab-CI/`) |
 
