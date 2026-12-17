@@ -1673,6 +1673,7 @@ def cmd_new(args) -> None:
     d.mkdir(parents=True)
     # Verbatim, or merged over its `base:` chain; {roast_id} is resolved at run time via --config roast_id
     config_bases = capture_config(config_src, d / "config.yml")
+    corenet_ref = _read_corenet_ref()
 
     r = {
         "id": rid,
@@ -1682,6 +1683,7 @@ def cmd_new(args) -> None:
         "owner": cfg.get("owner", getpass.getuser()),
         "barista": {"sha": barista_sha, "origin": barista_origin, "web": gitlab_web(barista_origin)},
         "coffea4bees": {"sha": c4b_sha, "origin": c4b_origin, "web": gitlab_web(c4b_origin)},
+        **({"corenet_ref": corenet_ref} if corenet_ref else {}),
         "config": {"source": str(config_src), "captured": "config.yml", "sha256": sha256_file(d / "config.yml"),
                    **({"base": config_bases} if config_bases else {}),
                    **({"validation": validation_summary} if validation_summary else {})},
@@ -1705,8 +1707,42 @@ def cmd_new(args) -> None:
     info(f"next: {TOOL} checkout {rid}")
 
 
+def _read_corenet_ref(root: Path = ROOT) -> str:
+    """Return the pinned CoReNet ref (local CoReNet HEAD if cloned, else software/corenet_ref.txt)."""
+    local_git = root / "CoReNet" / ".git"
+    if local_git.exists():
+        res = subprocess.run(["git", "-C", str(root / "CoReNet"), "rev-parse", "HEAD"], capture_output=True, text=True)
+        if res.returncode == 0 and res.stdout.strip():
+            return res.stdout.strip()
+    ref_file = root / "software" / "corenet_ref.txt"
+    if ref_file.is_file():
+        return ref_file.read_text().strip()
+    return ""
+
+
+def _corenet_prefetch_snippet(ref: str, ref_tree: str = "") -> str:
+    """Shell snippet to populate .corenet/<ref>/src/corenet on a checkout."""
+    if not ref:
+        return ""
+    q_ref = shlex.quote(ref)
+    copy_from_ref = ""
+    if ref_tree:
+        q_src = shlex.quote(f"{ref_tree}/.corenet/{ref}")
+        copy_from_ref = f"elif [ -d {q_src}/src/corenet ]; then mkdir -p .corenet && cp -a {q_src} .corenet/{q_ref}; "
+    return (
+        f"if [ ! -d .corenet/{q_ref}/src/corenet ]; then "
+        f"if false; then :; {copy_from_ref}"
+        f"else mkdir -p .corenet/{q_ref}.tmp.$$ && "
+        f"curl -fsSL https://github.com/cms-cmu/CoReNet/archive/{q_ref}.tar.gz "
+        f"| tar -xz --strip-components=1 -C .corenet/{q_ref}.tmp.$$ && "
+        f"mv -f .corenet/{q_ref}.tmp.$$ .corenet/{q_ref} || rm -rf .corenet/{q_ref}.tmp.$$; fi; fi"
+    )
+
+
 def _checkout_script(hc: dict, r: dict, ckpt: str) -> str:
     ref = hc["reference"]
+    cn_line = _corenet_prefetch_snippet(r.get("corenet_ref", ""), ref)
+    cn_block = f"\n        {cn_line}" if cn_line else ""
     return textwrap.dedent(f"""\
         set -euo pipefail
         CK={rq(ckpt)}
@@ -1723,7 +1759,7 @@ def _checkout_script(hc: dict, r: dict, ckpt: str) -> str:
         (cd coffea4bees && git remote set-url origin {shlex.quote(r['coffea4bees']['origin'])})
         if [ -s {rq(ref + '/proxy/x509_proxy')} ] && [ ! -s proxy/x509_proxy ]; then
             mkdir -p proxy && cp -p {rq(ref + '/proxy/x509_proxy')} proxy/x509_proxy 2>/dev/null || true
-        fi
+        fi{cn_block}
         echo "prepared $CK"
     """)
 
@@ -1819,9 +1855,11 @@ def _checkout_nautilus(cfg: dict, r: dict, ckpt: str, host: str = "nautilus", re
 
     info(f"[{host}] preparing {ckpt}" + (" (render-only)" if render_only else ""))
 
-    setup_cmd = f"mkdir -p {ckpt}/roasts/{r['id']} {ckpt}/logs /workspace/users/{user}/.kube"
+    cn_ref = r.get("corenet_ref", "")
+    cn_setup = f" && cd {ckpt} && {_corenet_prefetch_snippet(cn_ref, ref)}" if cn_ref else ""
+    setup_cmd = f"mkdir -p {ckpt}/roasts/{r['id']} {ckpt}/logs /workspace/users/{user}/.kube{cn_setup}"
     copy_script = f"""
-    for item in proxy run_container runner.py pixi.toml pixi.lock; do
+    for item in proxy run_container runner.py pixi.toml pixi.lock .corenet; do
         if [ -e "{ref}/$item" ] && [ ! -e "{ckpt}/$item" ]; then
             cp -al "{ref}/$item" "{ckpt}/$item" 2>/dev/null || cp -r "{ref}/$item" "{ckpt}/$item"
         fi
