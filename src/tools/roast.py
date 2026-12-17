@@ -55,6 +55,11 @@ import tempfile
 import textwrap
 from pathlib import Path
 
+try:
+    from src.tools import roast_synthesis
+except ImportError:
+    import roast_synthesis
+
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
@@ -4651,6 +4656,32 @@ def _sync_nautilus_to_host(cfg: dict, r: dict, target_host: str = "cmslpc", publ
         info(f"[{source_host}] sync to [{target_host}] returned code {p2.returncode}")
 
 
+def _discover_published_plots(cfg: dict, r: dict, pub_host: str, eos_dir: str) -> list[str]:
+    """List relative ``output/...`` image paths (.png/.svg) on *pub_host* (or CERNBox EOS)."""
+    hinfo = r.get("hosts", {}).get(pub_host) or {}
+    ck = hinfo.get("checkout", "")
+    script = textwrap.dedent(f"""\
+        set -uo pipefail
+        if [ -n {rq(ck)} ] && [ -d {rq(ck)}/output ]; then
+            cd {rq(ck)}
+            find -L output -type f \\( -name '*.png' -o -name '*.svg' \\) \
+                ! -path '*/raw/*' ! -path '*/dataprep/*' ! -path '*/singlefiles/*' \
+                ! -path '*_test/*' 2>/dev/null | sort
+        else
+            [ -n {rq(ck)} ] && [ -d {rq(ck)}/.pixi/envs/default/bin ] && PATH="{ck}/.pixi/envs/default/bin:$PATH"
+            {_xrd_auth('root://eosuser.cern.ch', *proxy_candidates())}
+            if command -v xrdfs >/dev/null 2>&1; then
+                xrdfs root://eosuser.cern.ch ls -R {rq(eos_dir + '/output')} 2>/dev/null \
+                    | awk -v b="{eos_dir}/" '/\\.(png|svg)$/ {{ sub(b, ""); print }}' | sort
+            fi
+        fi
+    """)
+    res = _run(roast_ssh(cfg, r, pub_host), script, check=False)
+    if res.returncode != 0:
+        return []
+    return [ln.strip() for ln in res.stdout.splitlines() if ln.strip().startswith("output/")]
+
+
 def cmd_publish(args) -> None:
     cfg = load_config()
     r = load_roast(args.id)
@@ -4712,53 +4743,76 @@ def cmd_publish(args) -> None:
     write_docs(r)
     write_index()
 
-    summary_html = generate_roast_index_html(r, sorted_pages)
+    pub_host = None
+    for h in hosts:
+        if h not in K8S_HOSTS and h in r.get("hosts", {}):
+            pub_host = h
+            break
+
+    synthesis_data = None
+    spec = roast_synthesis.load_synthesis_spec(ROOT, analysis, getattr(args, "synthesis", None))
+    if spec and pub_host:
+        plot_files = _discover_published_plots(cfg, r, pub_host, eos_dir)
+        synthesis_data = roast_synthesis.resolve_synthesis(r, spec, plot_files, sorted_pages)
+        if not synthesis_data.get("slides"):
+            synthesis_data = None
+        else:
+            info(f"synthesis: resolved {len(synthesis_data['slides'])} slide(s) from {Path(spec.get('_source', '')).name}")
+
+    summary_html = generate_roast_index_html(r, sorted_pages, synthesis=synthesis_data)
+    synthesis_html = roast_synthesis.generate_synthesis_html(synthesis_data) if synthesis_data else None
+    synthesis_json = json.dumps(synthesis_data, indent=2) + "\n" if synthesis_data else None
     rdir = roast_dir(r["id"])
     if rdir.exists():
         (rdir / "index.html").write_text(summary_html, encoding="utf-8")
+        if synthesis_html is not None and synthesis_json is not None:
+            (rdir / "synthesis.html").write_text(synthesis_html, encoding="utf-8")
+            (rdir / "synthesis.json").write_text(synthesis_json, encoding="utf-8")
     if not args.dry_run and ok:
-        pub_host = None
-        for h in hosts:
-            if h not in K8S_HOSTS and h in r.get("hosts", {}):
-                pub_host = h
-                break
         if pub_host:
             hinfo = r["hosts"][pub_host]
             ck = hinfo["checkout"]
-            info(f"[{pub_host}] publishing summary roast index.html -> {url}index.html")
-            upload_script = textwrap.dedent(f"""\
-                set -e
-                cd {rq(ck)}
-                [ -d .pixi/envs/default/bin ] && PATH="$PWD/.pixi/envs/default/bin:$PATH"
-                cat > index.html
-                {_xrd_auth('root://eosuser.cern.ch', *proxy_candidates())}
-                if command -v xrdcp >/dev/null 2>&1; then
-                    xrdcp -f -s index.html "root://eosuser.cern.ch/{eos_dir}/index.html"
-                elif [ -x ./run_container ]; then
-                    ./run_container xrdcp -f -s index.html "root://eosuser.cern.ch/{eos_dir}/index.html"
-                else
-                    echo "xrdcp not found on $(hostname)" >&2
-                    exit 2
-                fi
-            """)
-            target_ssh = roast_ssh(cfg, r, pub_host)
-            if _is_local(target_ssh):
-                up_res = subprocess.run(
-                    ["bash", "-c", upload_script],
-                    input=summary_html.encode("utf-8"),
-                    capture_output=True,
-                )
-            else:
-                up_res = subprocess.run(
-                    ["ssh", *ssh_opts(target_ssh), target_ssh, f"bash -l -c {rq(upload_script)}"],
-                    input=summary_html.encode("utf-8"),
-                    capture_output=True,
-                )
-            if up_res.returncode != 0:
-                err_msg = up_res.stderr.decode("utf-8", errors="replace").strip()
-                info(f"[{pub_host}] warning: failed to upload summary index.html: {err_msg}")
-            else:
-                info(f"summary roast index: {url}index.html")
+            upload_files: list[tuple[str, str]] = [("index.html", summary_html)]
+            if synthesis_html is not None and synthesis_json is not None:
+                upload_files.append(("synthesis.html", synthesis_html))
+                upload_files.append(("synthesis.json", synthesis_json))
+            for fname, fcontent in upload_files:
+                info(f"[{pub_host}] publishing {fname} -> {url}{fname}")
+                upload_script = textwrap.dedent(f"""\
+                    set -e
+                    cd {rq(ck)}
+                    [ -d .pixi/envs/default/bin ] && PATH="$PWD/.pixi/envs/default/bin:$PATH"
+                    cat > {rq(fname)}
+                    {_xrd_auth('root://eosuser.cern.ch', *proxy_candidates())}
+                    if command -v xrdcp >/dev/null 2>&1; then
+                        xrdcp -f -s {rq(fname)} "root://eosuser.cern.ch/{eos_dir}/{fname}"
+                    elif [ -x ./run_container ]; then
+                        ./run_container xrdcp -f -s {rq(fname)} "root://eosuser.cern.ch/{eos_dir}/{fname}"
+                    else
+                        echo "xrdcp not found on $(hostname)" >&2
+                        exit 2
+                    fi
+                """)
+                target_ssh = roast_ssh(cfg, r, pub_host)
+                if _is_local(target_ssh):
+                    up_res = subprocess.run(
+                        ["bash", "-c", upload_script],
+                        input=fcontent.encode("utf-8"),
+                        capture_output=True,
+                    )
+                else:
+                    up_res = subprocess.run(
+                        ["ssh", *ssh_opts(target_ssh), target_ssh, f"bash -l -c {rq(upload_script)}"],
+                        input=fcontent.encode("utf-8"),
+                        capture_output=True,
+                    )
+                if up_res.returncode != 0:
+                    err_msg = up_res.stderr.decode("utf-8", errors="replace").strip()
+                    info(f"[{pub_host}] warning: failed to upload {fname}: {err_msg}")
+                elif fname == "index.html":
+                    info(f"summary roast index: {url}index.html")
+                elif fname == "synthesis.html":
+                    info(f"synthesis deck: {url}synthesis.html")
         _refresh_cernbox_analysis_index(eos_base, url_base)
 
     info(f"results: {url}")
@@ -5120,8 +5174,9 @@ def write_docs(r: dict) -> None:
     (DOCS_PROD / f"{r['id']}.md").write_text("\n".join(l for l in lines if l is not None) + "\n")
 
 
-def generate_roast_index_html(r: dict, pages: list[str] | None = None) -> str:
+def generate_roast_index_html(r: dict, pages: list[str] | None = None, synthesis: dict | None = None) -> str:
     """Generate a standalone, rich HTML summary page (index.html) for the root of the published roast folder on CERNBox."""
+    syn_card_html, syn_css, syn_js = roast_synthesis.render_inline_synthesis_card(synthesis)
     rid = html.escape(str(r.get("id", "")))
     label = html.escape(str(r.get("label", "")))
     owner = html.escape(str(r.get("owner", "unknown")))
@@ -5965,6 +6020,7 @@ def generate_roast_index_html(r: dict, pages: list[str] | None = None) -> str:
         details summary {{ cursor: pointer; color: var(--fg); font-weight: 600; user-select: none; }}
         .history-list {{ list-style: none; padding-left: 8px; margin-top: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }}
         footer {{ text-align: center; color: var(--muted); font-size: 12px; padding: 24px 0 12px; border-top: 1px solid var(--line); }}
+        {syn_css}
     </style>
 </head>
 <body>
@@ -6041,6 +6097,8 @@ def generate_roast_index_html(r: dict, pages: list[str] | None = None) -> str:
             </div>
         </div>
 
+        {syn_card_html}
+
         {featured_html}
 
         {galleries_card_html}
@@ -6084,6 +6142,7 @@ def generate_roast_index_html(r: dict, pages: list[str] | None = None) -> str:
                 }});
             }});
         }}
+        {syn_js}
     </script>
 </body>
 </html>
@@ -6374,6 +6433,7 @@ def main(argv=None) -> None:
     s.add_argument("-n", "--dry-run", action="store_true", help="list the files that would be published, copy nothing")
     s.add_argument("--analysis", help="override analysis destination (e.g. HH4b, ttHbb, HH4b_lowpt; default: roast analysis or auto-detected)")
     s.add_argument("--category", help="override or set the catalogue family for this roast")
+    s.add_argument("--synthesis", help="path to a custom synthesis JSON slide spec")
     s.set_defaults(func=cmd_publish)
 
     s = sub.add_parser("archive", help="copy heavy products (.coffea/.root/yml/json) to FNAL EOS under eos.path/<id>/")

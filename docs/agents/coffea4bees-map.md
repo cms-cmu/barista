@@ -103,6 +103,7 @@ Configs in `coffea4bees/workflows/config/` are layered via `base/` plus channel/
 - **Full Systematics (`full_syst`)**:
   - ttHbb: `ttHbb_full_syst_base.yml`, `ttHbb_full_syst_Run2.yml`, `ttHbb_full_syst_Run3.yml`.
 - **Dataset-prep / standalone**: `declustered_*.yml`, `mixeddata_*.yml`, `mvd_*.yml`, `trigweights_*.yml`, `btagSF_calibration_*.yml`, `btag_efficiency_*.yml`, `skim_*.yml`.
+- **Roast Synthesis slide manifests**: `synthesis_<analysis>.json` (e.g. `synthesis_ttHbb.json`) — declarative slide specs consumed by `bin/roast publish` (`src/tools/roast_synthesis.py`) to build the inline Synthesis carousel, standalone `synthesis.html` deck, and `synthesis.json` for cross-roast comparison.
 
 ---
 
