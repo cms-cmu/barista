@@ -35,3 +35,47 @@ set-resources:
   evaluate_synthetic:
     gpus: 0
     cpu: 4
+  analysis_processor:
+    gpus: 0
+    cpu: 16
+    mem_mb: 49152
+  merging_coffea_files:
+    gpus: 0
+    cpu: 4
+    mem_mb: 16384
+  make_JCM:
+    gpus: 0
+    cpu: 4
+    mem_mb: 16384
+  make_plots:
+    gpus: 0
+    cpu: 4
+    mem_mb: 16384
+  run_two_stage_closure:
+    gpus: 0
+    cpu: 4
+    mem_mb: 16384
+  workspace:
+    gpus: 0
+    cpu: 2
+    mem_mb: 8192
+  limits:
+    gpus: 0
+    cpu: 4
+    mem_mb: 16384
+  significance:
+    gpus: 0
+    cpu: 4
+    mem_mb: 16384
+  likelihood_scan_chunk:
+    gpus: 0
+    cpu: 4
+    mem_mb: 16384
+  impacts_do_fits:
+    gpus: 0
+    cpu: 4
+    mem_mb: 16384
+  gof_toys_chunk:
+    gpus: 0
+    cpu: 4
+    mem_mb: 16384

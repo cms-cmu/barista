@@ -62,7 +62,13 @@ class WorkerInitializer(WorkerPlugin):
 # Import from our modular sub-package
 from src.runner.cli import parse_args, make_parser
 from src.runner.env import setup_environment, print_reproducibility_info, check_and_setup_proxy, sync_nfs_writes
-from src.runner.cluster import setup_shared_dask_client, setup_condor_cluster, setup_slurm_cluster, setup_local_cluster
+from src.runner.cluster import (
+    setup_shared_dask_client,
+    setup_condor_cluster,
+    setup_slurm_cluster,
+    setup_local_cluster,
+    resolve_cluster_mode,
+)
 from src.runner.dataset import (
     apply_storage_remap, find_matching_dataset, get_dataset_type, mixed_variant_prefix, calculate_cross_section,
     process_mc_dataset, process_sample_based_dataset, process_data_for_mix, process_tt_for_mixed,
@@ -404,6 +410,8 @@ if __name__ == '__main__':
     cluster = None
 
     atexit.register(cleanup_temp_condor_dir)
+
+    resolve_cluster_mode(args, config_runner)
 
     if getattr(args, 'condor', False) or getattr(args, 'slurm', False) or getattr(args, 'scheduler_address', None) or getattr(args, 'run_dask', False):
         args.run_dask = True
