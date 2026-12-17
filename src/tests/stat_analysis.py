@@ -142,7 +142,11 @@ class TestSubmitWrapper(unittest.TestCase):
         self.assertIn("significance", rules)
         self.assertNotIn("workspace", submit_wrapper.CONDOR_ELIGIBLE_RULES)
         self.assertNotIn("gof", submit_wrapper.CONDOR_ELIGIBLE_RULES)
+        self.assertNotIn("gof_data", submit_wrapper.CONDOR_ELIGIBLE_RULES)
+        self.assertNotIn("impacts_initial_fit", submit_wrapper.CONDOR_ELIGIBLE_RULES)
         self.assertNotIn("likelihood_scan", submit_wrapper.CONDOR_ELIGIBLE_RULES)
+        self.assertNotIn("likelihood_scan_snapshot", submit_wrapper.CONDOR_ELIGIBLE_RULES)
+        self.assertNotIn("likelihood_scan_chunk", submit_wrapper.CONDOR_ELIGIBLE_RULES)
 
 
 if __name__ == "__main__":
