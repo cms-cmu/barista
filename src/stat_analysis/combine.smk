@@ -203,7 +203,8 @@ def get_poi_maps_dynamic(wildcards):
 ruleorder: likelihood_scan_snapshot > likelihood_scan_chunk > impacts_initial_fit > gof_data > gof_toys_chunk > fit_diagnostics_bonly > fit_diagnostics_sb > workspace
 ruleorder: plot_limits > correlation_matrix > plot_s_over_b > pdf_to_png
 
-localrules: pdf_to_png, split_impacts, impacts_collect
+if not os.getenv("KUBERNETES_SERVICE_HOST"):
+    localrules: pdf_to_png, split_impacts, impacts_collect
 
 rule workspace:
     input: get_workspace_input
