@@ -117,6 +117,63 @@ add_lxplus_condor_flags() {
     fi
 }
 
+add_corenet_flags() {
+    # Expose CoReNet on PYTHONPATH inside the container:
+    # 1. Developer local clone: ./CoReNet/src/corenet
+    # 2. Pinned ref from software/corenet_ref.txt cached in ./.corenet/<ref>/src
+    local -n CN_FLAGS_REF="$1"
+    local _corenet_src=""
+    if [ -d "$PWD/CoReNet/src/corenet" ]; then
+        _corenet_src="/srv/CoReNet/src"
+        info "CoReNet: using local checkout ($PWD/CoReNet/src)"
+    elif [ -f "$PWD/software/corenet_ref.txt" ]; then
+        local _ref
+        _ref=$(tr -d '[:space:]' < "$PWD/software/corenet_ref.txt")
+        if [ -n "$_ref" ]; then
+            local _cache_dir="$PWD/.corenet/${_ref}"
+            if [ ! -d "${_cache_dir}/src/corenet" ]; then
+                mkdir -p "$PWD/.corenet"
+                local _tmp_dir="${_cache_dir}.tmp.$$"
+                mkdir -p "$_tmp_dir"
+                if curl -fsSL "https://github.com/cms-cmu/CoReNet/archive/${_ref}.tar.gz" \
+                    | tar -xz --strip-components=1 -C "$_tmp_dir" 2>/dev/null \
+                    && [ -d "${_tmp_dir}/src/corenet" ]; then
+                    if [ ! -d "${_cache_dir}/src/corenet" ]; then
+                        mv -f "$_tmp_dir" "$_cache_dir" 2>/dev/null || rm -rf "$_tmp_dir"
+                    else
+                        rm -rf "$_tmp_dir"
+                    fi
+                else
+                    rm -rf "$_tmp_dir"
+                    warning "CoReNet: failed to fetch pinned ref ${_ref}; CoReNet imports will be unavailable if offline."
+                fi
+            fi
+            if [ -d "${_cache_dir}/src/corenet" ]; then
+                _corenet_src="/srv/.corenet/${_ref}/src"
+                info "CoReNet: using pinned ref ${_ref:0:7} (${_cache_dir}/src)"
+            fi
+        fi
+    fi
+
+    [ -n "$_corenet_src" ] || return 0
+
+    local _i _updated=0
+    for _i in "${!CN_FLAGS_REF[@]}"; do
+        if [[ "${CN_FLAGS_REF[$_i]}" == PYTHONPATH=* ]]; then
+            CN_FLAGS_REF[$_i]="PYTHONPATH=${_corenet_src}:${CN_FLAGS_REF[$_i]#PYTHONPATH=}"
+            _updated=1
+            break
+        fi
+    done
+    if [ "$_updated" -eq 0 ]; then
+        if [ -n "${PYTHONPATH:-}" ]; then
+            CN_FLAGS_REF+=( --env PYTHONPATH="${_corenet_src}:${PYTHONPATH}" )
+        else
+            CN_FLAGS_REF+=( --env PYTHONPATH="${_corenet_src}" )
+        fi
+    fi
+}
+
 lxplus_check_scheduler_port() {
     # CERN opens the standard Dask scheduler port (8786) for inbound connections on lxplus nodes, but not
     # arbitrary ports, and some nodes block even 8786 (seen on lxplus963: HTCondor workers die with
@@ -848,6 +905,7 @@ exit(1)
 
     add_x509_proxy_flags "$HOST" FLAGS
     add_lxplus_condor_flags "$HOST" FLAGS
+    add_corenet_flags FLAGS
 
     # 3. EXECUTION LOGIC
     if [ -z "$*" ]; then
@@ -1018,6 +1076,7 @@ run_coffea_dev() {
 
     add_x509_proxy_flags "$HOST" FLAGS
     add_lxplus_condor_flags "$HOST" FLAGS
+    add_corenet_flags FLAGS
 
     # 3. EXECUTION LOGIC
     if [ -z "$*" ]; then
@@ -1137,6 +1196,8 @@ run_classifier() {
     if [ -f "$PROXY" ]; then
         FLAGS+=( -B "$PROXY":"$PROXY" --env X509_USER_PROXY="$PROXY" )
     fi
+
+    add_corenet_flags FLAGS
 
     # Collect user arguments
     local USER_CMD="$*"

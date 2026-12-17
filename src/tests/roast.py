@@ -2641,6 +2641,19 @@ class TestLxplusInit(unittest.TestCase):
         self.assertIn("lxplus.cern.ch", hc["ssh"])
         self.assertIn("env", hc)
 
+    def test_corenet_ref_read_and_checkout_script(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "software").mkdir()
+            (root / "software" / "corenet_ref.txt").write_text("6c260c3428891376c41cb5e01d5c3171544df507\n")
+            self.assertEqual(roast._read_corenet_ref(root), "6c260c3428891376c41cb5e01d5c3171544df507")
+
+            r = lxplus_roast()
+            r["corenet_ref"] = "6c260c3428891376c41cb5e01d5c3171544df507"
+            script = roast._checkout_script({"reference": "/ref/barista"}, r, "/ckpt/barista")
+            self.assertIn(".corenet/6c260c3428891376c41cb5e01d5c3171544df507", script)
+            self.assertIn("https://github.com/cms-cmu/CoReNet/archive/6c260c3428891376c41cb5e01d5c3171544df507.tar.gz", script)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
