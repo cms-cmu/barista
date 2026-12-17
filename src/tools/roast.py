@@ -52,13 +52,18 @@ import socket
 import subprocess
 import sys
 import tempfile
+import importlib.util
 import textwrap
 from pathlib import Path
 
 try:
     from src.tools import roast_synthesis
 except ImportError:
-    import roast_synthesis
+    _syn_path = Path(__file__).resolve().parent / "roast_synthesis.py"
+    _syn_spec = importlib.util.spec_from_file_location("roast_synthesis", _syn_path)
+    assert _syn_spec and _syn_spec.loader
+    roast_synthesis = importlib.util.module_from_spec(_syn_spec)
+    _syn_spec.loader.exec_module(roast_synthesis)
 
 # ---------------------------------------------------------------------------
 # Constants
