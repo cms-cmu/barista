@@ -495,5 +495,63 @@ def test_feature_ancillary_extra_year_warns(tmp_path: Path):
     )
 
 
+def test_svb_binning_file_mismatch_errors(tmp_path: Path):
+    wf_cfg = _write_yaml(
+        tmp_path / "workflows" / "config" / "binning_mismatch.yml",
+        {
+            "classifiers": ["SvB_MA"],
+            "inputs": {
+                "upstream_roasts": {
+                    "nominal": "stat_only_20261214_aaaaaaa-bbbbbbb",
+                    "svbma_fix": "stat_only_svbma_fix_20261216_ccccccc-ddddddd",
+                },
+                "nominal_hists": "{roast:svbma_fix}/output/histAll.coffea",
+                "SvB": "{roast:nominal}/friend/SvB/result.json",
+                "SvB_model": "{roast:nominal}/classifier/SvB/result.json",
+                "SvB_MA": "{roast:svbma_fix}/friend/SvB_MA/result.json",
+                "SvB_MA_model": "{roast:svbma_fix}/classifier/SvB_MA/result.json",
+            },
+            "analysis_config": {
+                "config": {
+                    "svb_binning_file": "{roast:nominal}/handoff/svb_quantiles.json",
+                }
+            },
+        },
+    )
+    report = validate_config(wf_cfg, repo_root=tmp_path)
+    assert not report.is_valid(strict=False)
+    assert any(
+        e.key == "inputs.upstream_roasts" and "svb_binning_file=stat_only_20261214_aaaaaaa-bbbbbbb" in e.message
+        for e in report.errors
+    )
+
+
+def test_svb_binning_file_aligned_svbma_only_passes(tmp_path: Path):
+    wf_cfg = _write_yaml(
+        tmp_path / "workflows" / "config" / "binning_aligned.yml",
+        {
+            "classifiers": ["SvB_MA"],
+            "inputs": {
+                "upstream_roasts": {
+                    "nominal": "stat_only_20261214_aaaaaaa-bbbbbbb",
+                    "svbma_fix": "stat_only_svbma_fix_20261216_ccccccc-ddddddd",
+                },
+                "nominal_hists": "{roast:svbma_fix}/output/histAll.coffea",
+                "SvB": "{roast:nominal}/friend/SvB/result.json",
+                "SvB_model": "{roast:nominal}/classifier/SvB/result.json",
+                "SvB_MA": "{roast:svbma_fix}/friend/SvB_MA/result.json",
+                "SvB_MA_model": "{roast:svbma_fix}/classifier/SvB_MA/result.json",
+            },
+            "analysis_config": {
+                "config": {
+                    "svb_binning_file": "{roast:svbma_fix}/handoff/svb_quantiles.json",
+                }
+            },
+        },
+    )
+    report = validate_config(wf_cfg, repo_root=tmp_path)
+    assert report.is_valid(strict=False)
+
+
 if __name__ == "__main__":
     unittest.main()
