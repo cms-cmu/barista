@@ -536,7 +536,8 @@ def build_k8s_job_yaml(job_name, jobscript_content, gpus=1, cpus=4, mem_gb=24, l
 """
 
     if role == "combine":
-        role_bootstrap = f"""            if [ -r "{WORKDIR}/software/combine/apptainer_env.sh" ]; then
+        role_bootstrap = f"""            PY_BIN="$(command -v python3 2>/dev/null || true)"
+            if [ -r "{WORKDIR}/software/combine/apptainer_env.sh" ]; then
                 source "{WORKDIR}/software/combine/apptainer_env.sh" 2>/dev/null || true
             elif [ -r /srv/apptainer_env.sh ]; then
                 source /srv/apptainer_env.sh 2>/dev/null || true
@@ -554,7 +555,7 @@ def build_k8s_job_yaml(job_name, jobscript_content, gpus=1, cpus=4, mem_gb=24, l
             if [ -n "$PY_BIN" ] && ! "$PY_BIN" -c "import snakemake" >/dev/null 2>&1; then
                 "$PY_BIN" -m pip install --no-cache-dir --quiet snakemake==9.27.0 2>/dev/null || true
             fi
-            if [ -n "$PY_BIN" ] && [ -w /opt/conda/envs ] 2>/dev/null; then
+            if [ -n "$PY_BIN" ]; then
                 mkdir -p /opt/conda/envs/snakemake/bin 2>/dev/null || true
                 ln -sf "$PY_BIN" /opt/conda/envs/snakemake/bin/python3.14 2>/dev/null || true
                 ln -sf "$PY_BIN" /opt/conda/envs/snakemake/bin/python3 2>/dev/null || true
@@ -611,6 +612,9 @@ spec:
             cd {WORKDIR}
 {role_bootstrap}
             echo "{b64_script}" | base64 -d > /tmp/jobscript.sh
+            if [ -n "$PY_BIN" ]; then
+                sed -i "s|/opt/conda/envs/snakemake/bin/python[0-9.]*|$PY_BIN|g" /tmp/jobscript.sh 2>/dev/null || true
+            fi
             exec bash /tmp/jobscript.sh
         resources:
           limits:
