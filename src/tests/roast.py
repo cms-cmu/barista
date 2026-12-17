@@ -2733,6 +2733,103 @@ class TestRoastSynthesis(unittest.TestCase):
             self.assertEqual(loaded["analysis"], "HH4b")
 
 
+class TestAllOnNautilusAndK8sPublishArchive(unittest.TestCase):
+    def test_phase_host_all_on_nautilus_vs_nautilus(self):
+        args_all = argparse.Namespace(all_on="nautilus", lxplus=False, delta=False, bridges2=False, nautilus=False, gcp=False, cmslpc=False)
+        for ph, orig in [("A", "cmslpc"), ("B", "cmslpc"), ("C", "falcon"), ("C4", "cmslpc"), ("D", "falcon"), ("F", "cmslpc"), ("BKG_AB", "cmslpc"), ("BKG_C", "falcon"), ("BKG_F", "cmslpc")]:
+            self.assertEqual(roast._phase_host(args_all, ph, orig), "nautilus")
+
+        args_gpu_only = argparse.Namespace(all_on=None, lxplus=False, delta=False, bridges2=False, nautilus=True, gcp=False, cmslpc=False)
+        self.assertEqual(roast._phase_host(args_gpu_only, "B", "cmslpc"), "cmslpc")
+        self.assertEqual(roast._phase_host(args_gpu_only, "C", "falcon"), "nautilus")
+        self.assertEqual(roast._phase_host(args_gpu_only, "BKG_F", "cmslpc"), "cmslpc")
+
+    def test_cmd_new_all_on_clash_dies(self):
+        args = argparse.Namespace(config="foo.yml", all_on="nautilus", nautilus=True, lxplus=False, delta=False, bridges2=False, gcp=False, cmslpc=False)
+        with patch.object(roast, "load_config", return_value={}):
+            with self.assertRaises(SystemExit):
+                roast.cmd_new(args)
+
+    def test_submit_nautilus_cpu_step_exports_nautilus_all(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            r_id = "test_cpu_20261217_aaaaaaa-bbbbbbb"
+            rdir = tmp_path / r_id
+            rdir.mkdir()
+            (rdir / "config.yml").write_text("output_path: output/test/\n")
+            r = {
+                "id": r_id,
+                "label": "test_cpu",
+                "barista": {"sha": "a" * 40, "origin": "https://example/barista.git"},
+                "coffea4bees": {"sha": "b" * 40, "origin": "https://example/coffea4bees.git"},
+                "config": {"sha256": roast.sha256_file(rdir / "config.yml")},
+                "hosts": {"nautilus": {"checkout": "/workspace/users/u/prod/r/barista"}},
+                "steps": [{"name": "BKG_F", "host": "nautilus", "snakefile": "coffea4bees/workflows/Snakefile_bkg_syst_F.smk"}],
+            }
+            (rdir / "roast.json").write_text(json.dumps(r))
+            cfg = {"hosts": {"nautilus": {"namespace": "cms-cmu", "user": "u"}}, "user": "u"}
+            args = argparse.Namespace(id=r_id, step="BKG_F", cores=16, extra="-n --config test=true", targets="", dry_run=True, test=True, render_only=True)
+            with patch.object(roast, "ROASTS", tmp_path):
+                roast._submit_nautilus(cfg, r, r["steps"][0], r["hosts"]["nautilus"]["checkout"], 16, args, resume=False, host="nautilus")
+            manifest = (rdir / "job_BKG_F.yaml").read_text()
+            self.assertIn("export NAUTILUS_ALL=true", manifest)
+            self.assertIn("-n --config test=true", manifest)
+
+    def test_publish_and_archive_nautilus_only_roast(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            r_id = "test_pub_20261217_aaaaaaa-bbbbbbb"
+            rdir = tmp_path / r_id
+            rdir.mkdir()
+            r = {
+                "id": r_id,
+                "label": "test_pub",
+                "analysis": "HH4b",
+                "hosts": {"nautilus": {"checkout": "/workspace/users/u/prod/r/barista"}},
+                "steps": [{"name": "B", "host": "nautilus", "snakefile": "coffea4bees/workflows/Snakefile_PhaseB.smk"}],
+                "history": [],
+            }
+            (rdir / "roast.json").write_text(json.dumps(r))
+            cfg = {
+                "cern_user": "u",
+                "eos": {"url": "root://cmseos.fnal.gov", "path": "/store/user/u/HH4b_prod"},
+                "hosts": {"nautilus": {"namespace": "cms-cmu", "user": "u"}},
+            }
+            copy_calls = []
+
+            def fake_copy_job(_cfg, _r, host, script, suffix, stdin_text=None, timeout=900):
+                copy_calls.append((host, suffix, stdin_text is not None, script))
+                return subprocess.CompletedProcess([], 0, "PAGE: output/plots/index.html\n", "")
+
+            with (
+                patch.object(roast, "ROASTS", tmp_path),
+                patch.object(roast, "load_config", return_value=cfg),
+                patch.object(roast, "load_roast", return_value=r),
+                patch.object(roast, "save_roast"),
+                patch.object(roast, "write_docs"),
+                patch.object(roast, "write_index"),
+                patch.object(roast, "_refresh_cernbox_analysis_index"),
+                patch.object(roast, "_run_nautilus_copy_job", side_effect=fake_copy_job),
+                patch.object(roast, "sh", return_value=subprocess.CompletedProcess([], 0, "output/plots/p1.png\n", "")),
+            ):
+                pub_args = argparse.Namespace(
+                    id=r_id, host=None, docs_only=False, category=None, analysis="HH4b",
+                    include_test=False, with_pdfs=False, dry_run=False, jobs=4, synthesis=None,
+                )
+                roast.cmd_publish(pub_args)
+                arch_args = argparse.Namespace(
+                    id=r_id, host=None, include_test=False, dry_run=False, jobs=4,
+                )
+                roast.cmd_archive(arch_args)
+
+            suffixes = [c[1] for c in copy_calls]
+            self.assertIn("publish", suffixes)
+            self.assertIn("pubdoc", suffixes)
+            self.assertIn("archive", suffixes)
+            self.assertTrue(any("root://eosuser.cern.ch" in c[3] for c in copy_calls if c[1] == "publish"))
+            self.assertTrue(any("root://cmseos.fnal.gov" in c[3] for c in copy_calls if c[1] == "archive"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 

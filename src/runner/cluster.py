@@ -53,6 +53,45 @@ def detect_condor_site(config_runner=None):
     return 'lpc'
 
 
+def is_kubernetes() -> bool:
+    """Return True when running inside a Kubernetes pod."""
+    return bool(os.environ.get("KUBERNETES_SERVICE_HOST"))
+
+
+def condor_available() -> bool:
+    """Return True when HTCondor submission (`condor_submit`) is available on PATH."""
+    return shutil.which("condor_submit") is not None
+
+
+def resolve_cluster_mode(args, config_runner) -> None:
+    """Fall back from --condor/--shared-dask to multi-core LocalCluster when Condor is absent.
+
+    Inside Kubernetes pods (e.g. NRP Nautilus) or hosts without `condor_submit`,
+    `--shared-dask --condor` cannot submit HTCondor workers. Converting those flags
+    to standalone `LocalCluster` sized to `NAUTILUS_WORKERS` (or host CPUs) allows
+    CPU workflows to run unchanged across sites.
+    """
+    if getattr(args, 'condor', False) and (not condor_available() or is_kubernetes()):
+        logging.warning(
+            "HTCondor (condor_submit) is unavailable or running inside Kubernetes; "
+            "falling back to multi-core LocalCluster."
+        )
+        args.condor = False
+        args.shared_dask = False
+        args.run_dask = True
+        if not getattr(args, 'test', False):
+            env_workers = os.environ.get("NAUTILUS_WORKERS")
+            if env_workers and env_workers.isdigit():
+                n_workers = max(1, int(env_workers))
+            elif config_runner.get("nautilus_workers") is not None:
+                n_workers = max(1, int(config_runner["nautilus_workers"]))
+            else:
+                n_workers = max(1, min(os.cpu_count() or 4, 32))
+            config_runner['workers'] = n_workers
+        if is_kubernetes():
+            config_runner['dashboard_address'] = 0
+
+
 def eos_xrootd_url(path):
     """Map an EOS FUSE path to its xrootd URL, or None if `path` is not on a known EOS instance."""
     if path.startswith('/eos/user/') or path.startswith('/eos/home-'):
