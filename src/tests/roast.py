@@ -2642,6 +2642,84 @@ class TestLxplusInit(unittest.TestCase):
         self.assertIn("env", hc)
 
 
+class TestRoastSynthesis(unittest.TestCase):
+    """Synthesis slide deck resolution, rendering, and index integration."""
+
+    def test_glob_star_does_not_cross_slash(self):
+        rs = roast.roast_synthesis
+        pat = "**/PhaseF_1_analysis/plots_*/inclusive/RunII/region_SB/selJets_n.png"
+        self.assertTrue(rs.match_path_glob(
+            "output/ttHbb/PhaseF_1_analysis/plots_foo/inclusive/RunII/region_SB/selJets_n.png",
+            pat,
+        ))
+        self.assertFalse(rs.match_path_glob(
+            "output/ttHbb/PhaseF_1_analysis/plots_foo/Bkg4b_from_d3/inclusive/RunII/region_SB/selJets_n.png",
+            pat,
+        ))
+
+    def test_resolve_skips_missing_phases_and_renders_html(self):
+        rs = roast.roast_synthesis
+        spec = {
+            "analysis": "ttHbb",
+            "slides": [
+                {
+                    "id": "missing_phase",
+                    "phase": "Phase B",
+                    "title": "JCM Closure",
+                    "plots": [{"label": "nJets", "glob": "**/PhaseB*/**/selJets_n.png"}],
+                },
+                {
+                    "id": "stats_inclusive",
+                    "phase": "Phase F2",
+                    "title": "Combine Fit",
+                    "subtitle": "Post-fit check",
+                    "plots": [
+                        {"label": "Pre-fit", "glob": "**/PhaseF_2_stats/inclusive/**/prefit.png"},
+                        {"label": "Post-fit", "glob": "**/PhaseF_2_stats/inclusive/**/fit_s.png"},
+                    ],
+                    "summary_link": "**/PhaseF_2_stats/summary.html",
+                },
+            ],
+        }
+        r = {
+            "id": FAKE_ID,
+            "label": "ttHbb_test",
+            "analysis": "ttHbb",
+            "owner": "tester",
+            "created": "2026-12-17 10:00:00",
+            "publish": {"ok": True, "ts": "2026-12-17 10:05:00", "url": "https://example.cern.ch/r/"},
+        }
+        plots = [
+            "output/ttHbb/PhaseF_2_stats/inclusive/postfit/plots/prefit.png",
+            "output/ttHbb/PhaseF_2_stats/inclusive/postfit/plots/fit_s.png",
+        ]
+        pages = ["output/ttHbb/PhaseF_2_stats/summary.html"]
+        syn = rs.resolve_synthesis(r, spec, plots, pages)
+        self.assertEqual(len(syn["slides"]), 1)
+        self.assertEqual(syn["slides"][0]["id"], "stats_inclusive")
+        self.assertEqual(len(syn["slides"][0]["plots"]), 2)
+        self.assertEqual(syn["slides"][0]["summary_link"], "output/ttHbb/PhaseF_2_stats/summary.html")
+
+        deck_html = rs.generate_synthesis_html(syn)
+        self.assertIn("Combine Fit", deck_html)
+        self.assertIn("compareInput", deck_html)
+        self.assertIn("@media print", deck_html)
+
+        idx_html = roast.generate_roast_index_html(r, pages, synthesis=syn)
+        self.assertIn("🎞️ Synthesis", idx_html)
+        self.assertIn("synthesis.html", idx_html)
+        self.assertIn("postfit/plots/fit_s.png", idx_html)
+
+    def test_load_synthesis_spec_from_explicit_path(self):
+        rs = roast.roast_synthesis
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "custom_syn.json"
+            p.write_text('{"analysis":"HH4b","slides":[{"id":"s1","plots":[]}]}')
+            loaded = rs.load_synthesis_spec(Path(tmp), "HH4b", explicit_path=p)
+            self.assertIsNotNone(loaded)
+            self.assertEqual(loaded["analysis"], "HH4b")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 
