@@ -67,7 +67,15 @@ set-resources:
     gpus: 0
     cpu: 4
     mem_mb: 16384
+  likelihood_scan_snapshot:
+    gpus: 0
+    cpu: 4
+    mem_mb: 16384
   likelihood_scan_chunk:
+    gpus: 0
+    cpu: 4
+    mem_mb: 16384
+  impacts_initial_fit:
     gpus: 0
     cpu: 4
     mem_mb: 16384
@@ -75,7 +83,35 @@ set-resources:
     gpus: 0
     cpu: 4
     mem_mb: 16384
+  impacts_collect:
+    gpus: 0
+    cpu: 2
+    mem_mb: 8192
+  gof_data:
+    gpus: 0
+    cpu: 4
+    mem_mb: 16384
   gof_toys_chunk:
     gpus: 0
     cpu: 4
     mem_mb: 16384
+  fit_diagnostics_bonly:
+    gpus: 0
+    cpu: 4
+    mem_mb: 16384
+  fit_diagnostics_sb:
+    gpus: 0
+    cpu: 4
+    mem_mb: 16384
+  postfit:
+    gpus: 0
+    cpu: 2
+    mem_mb: 8192
+  pdf_to_png:
+    gpus: 0
+    cpu: 2
+    mem_mb: 8192
+  split_impacts:
+    gpus: 0
+    cpu: 2
+    mem_mb: 8192

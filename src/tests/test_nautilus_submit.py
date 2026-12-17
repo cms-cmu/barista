@@ -60,7 +60,32 @@ class TestNautilusSubmit(unittest.TestCase):
         self.assertNotIn("nvidia.com/gpu", yaml_text)
         self.assertNotIn("tolerations:", yaml_text)
         self.assertIn("apptainer_env.sh", yaml_text)
+        self.assertIn("mountPropagation: HostToContainer", yaml_text)
         self.assertNotIn("/opt/conda/envs/hep/bin/pip", yaml_text)
+
+    def test_all_htcondor_combine_rules_dispatch_to_combine_image(self):
+        combine_rules = (
+            "likelihood_scan_snapshot",
+            "likelihood_scan_chunk",
+            "impacts_initial_fit",
+            "impacts_do_fits",
+            "impacts_collect",
+            "gof_data",
+            "gof_toys_chunk",
+            "fit_diagnostics_bonly",
+            "fit_diagnostics_sb",
+            "postfit",
+            "pdf_to_png",
+            "split_impacts",
+        )
+        for r in combine_rules:
+            self.assertTrue(nautilus_submit.should_submit(r, {}, {}), msg=f"{r} should submit")
+            self.assertEqual(nautilus_submit.select_pod_role(r, {}, {}), "combine", msg=f"{r} role")
+            self.assertEqual(
+                nautilus_submit.select_pod_image(nautilus_submit.select_pod_role(r, {}, {})),
+                nautilus_submit.COMBINE_IMAGE,
+                msg=f"{r} image",
+            )
 
 
 if __name__ == "__main__":

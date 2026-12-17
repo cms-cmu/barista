@@ -517,7 +517,8 @@ def build_k8s_job_yaml(job_name, jobscript_content, gpus=1, cpus=4, mem_gb=24, l
         cvmfs_mount_block = """
         - mountPath: /cvmfs
           name: cvmfs-storage
-          readOnly: true"""
+          readOnly: true
+          mountPropagation: HostToContainer"""
         cvmfs_vol_block = f"""
       - name: cvmfs-storage
         persistentVolumeClaim:
