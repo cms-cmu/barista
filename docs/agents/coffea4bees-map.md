@@ -91,18 +91,20 @@ Standalone / legacy / CI Snakefiles in `workflows/` (not registered as roast pha
 
 ## 3. `workflows/config/` Layout & Naming Conventions
 
-Configs in `coffea4bees/workflows/config/` are layered via `base/` plus channel/era/variant files:
-- `base/`: Shared defaults (`common.yml` for Combine flags/scans, `condor_runner.yml`, `run2.yml`, `run3.yml`).
+Configs in `coffea4bees/workflows/config/` are layered via `base/` plus channel/era/variant files (non-`*_base.yml` configs inherit only from `*_base.yml` and/or `base/`):
+- `base/`: Shared defaults (`common.yml` for Combine flags/scans, `condor_runner.yml`, `run2.yml`, `run3_22_23.yml`, `run3_24.yml`, `run3_25_26.yml`, `btag_fixedwp_run3.yml`). Run 3 is split into three era groups: `Run3_22_23`, `Run3_24`, and `Run3_25_26` (2025-only configs inheriting `base/run3_25_26.yml` explicitly set `years: ["2025"]`).
 - **Nominal (`stat_only` / `nominal`)**:
-  - HH4b: `HH4b_base.yml`, `HH4b_Run2.yml`, `nominal_run3.yml`, `nominal_run3_2024.yml`, `nominal_run3_2025.yml`, plus diagnostic/variant overrides (`nominal_run3_nontight.yml`, `nominal_run3_ftfix.yml`, `nominal_run3_feynnet.yml`, `nominal_run3_2025_fvtdiag_*.yml`).
-  - ttHbb: `ttHbb_stat_only_base.yml`, `ttHbb_stat_only_Run2.yml`, `ttHbb_stat_only_Run3.yml`, and study overrides (`ttHbb_stat_only_sob100.yml`, `ttHbb_stat_only_wrong_{ttbar,ttbb}_{up,down}.yml`).
-  - Low-pT: `lowpt_base.yml`, `lowpt_run2.yml`, `lowpt_run3.yml`.
+  - HH4b: `HH4b_base.yml`, `HH4b_Run2.yml`, `nominal_run3.yml` (`Run3_22_23`), `nominal_run3_2024.yml`, `nominal_run3_2025.yml`, plus diagnostic/variant overrides (`nominal_run3_nontight.yml`, `nominal_run3_ftfix.yml`, `nominal_run3_feynnet.yml`, `nominal_run3_2025_fvtdiag_base.yml` + `nominal_run3_2025_fvtdiag_*.yml`).
+  - ttHbb: `ttHbb_stat_only_base.yml`, `ttHbb_stat_only_Run2.yml`, `ttHbb_stat_only_Run3_22_23[_btagFixedWP].yml`, `ttHbb_stat_only_Run3_24[_btagFixedWP].yml`, and study overrides (`ttHbb_stat_only_sob100*.yml`, `ttHbb_stat_only_wrong_{ttbar,ttbb}_{up,down}.yml`).
+  - Low-pT: `lowpt_base.yml`, `lowpt_run2.yml`, `lowpt_run3_22_23.yml`, `lowpt_run3_24.yml`.
 - **Background Systematics (`bkg_syst`)**:
-  - HH4b: `HH4b_bkg_syst_Run2.yml`, `analysis_HH4b_bkg_syst_{declib16,mixed}_run3*.yml`, `analysis_HH4b_bkg_syst_mvd_*.yml`, `analysis_config_bkg_syst_subsamples*.yml`, `analysis_config_mixeddata_bkgs*.yml`.
-  - ttHbb: `ttHbb_bkg_syst_base.yml`, `ttHbb_bkg_syst_Run2.yml`, `ttHbb_bkg_syst_Run3.yml`, `ttHbb_bkg_syst_declib16st.yml`.
+  - HH4b: `HH4b_bkg_syst_base.yml`, `HH4b_bkg_syst_Run2.yml`, `analysis_HH4b_bkg_syst_{declib16,mixed}_run3*.yml`, `analysis_HH4b_bkg_syst_mvd_*.yml`, `analysis_config_bkg_syst_subsamples*.yml`, `analysis_config_mixeddata_bkgs*.yml`.
+  - ttHbb: `ttHbb_bkg_syst_base.yml`, `ttHbb_bkg_syst_Run2.yml`, `ttHbb_bkg_syst_Run3_22_23.yml`, `ttHbb_bkg_syst_Run3_24.yml`, `ttHbb_bkg_syst_declib16st*.yml`.
 - **Full Systematics (`full_syst`)**:
-  - ttHbb: `ttHbb_full_syst_base.yml`, `ttHbb_full_syst_Run2.yml`, `ttHbb_full_syst_Run3.yml`.
-- **Dataset-prep / standalone**: `declustered_*.yml`, `mixeddata_*.yml`, `mvd_*.yml`, `trigweights_*.yml`, `btagSF_calibration_*.yml`, `btag_efficiency_*.yml`, `skim_*.yml`.
+  - ttHbb: `ttHbb_full_syst_base.yml`, `ttHbb_full_syst_Run2.yml`, `ttHbb_full_syst_Run3_22_23.yml`, `ttHbb_full_syst_Run3_24.yml`.
+- **Dataset-prep / Phase A & utility**:
+  - Declustered / MixedData / MvD: `declustered_base.yml` + `declustered_*.yml`, `mixeddata_base.yml` + `mixeddata_*.yml`, `mvd_base.yml` + `mvd_*.yml`.
+  - Skims / Trigger weights / b-tagging: `skim_base.yml` + `skim*.yml`, `trigweights_base.yml` + `trig*.yml`, `btagSF_calibration_base.yml` + `btagSF_calibration_*.yml`, `btag_efficiency_base.yml` + `btag_efficiency_*.yml`.
 - **Roast Synthesis slide manifests**: `synthesis_<analysis>.json` (e.g. `synthesis_ttHbb.json`) — declarative slide specs consumed by `bin/roast publish` (`src/tools/roast_synthesis.py`) to build the inline Synthesis carousel, standalone `synthesis.html` deck, and `synthesis.json` for cross-roast comparison.
 
 ---
