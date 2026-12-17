@@ -130,7 +130,7 @@ def _HCRInput(batch: BatchType, device: tt.Device, selection: Tensor = None):
 
 _CORENET_ARCH_FIELDS = frozenset(("network", "inputs", "architecture", "resolved"))
 _CORENET_ARCH_KEYS = ("n_features", "attention", "use_attention_gate", "use_kv_proj")
-_CORENET_FINETUNE_PREFIX = "head_main."  # the output layer: what HCR's fine-tuning leaves trainable
+_CORENET_FINETUNE_PREFIX = ("head_main.", "head_era.")  # output layers: what HCR's fine-tuning leaves trainable
 
 
 def resolve_corenet_spec(arch: HCRArch, labels: Iterable[str], event: Iterable[str]):
