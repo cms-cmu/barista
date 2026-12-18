@@ -719,6 +719,26 @@ def main():
     role = select_pod_role(rule, resources=resources, config=config, container_img=container_img)
     labels["role"] = role
 
+    if role == "combine":
+        # combine-container runs as non-root (uid 1000); ensure orchestrator-created
+        # output/log directories and existing files are writable by the worker pod.
+        chmod_targets = set()
+        for p in list(props.get("output", []) or []) + list(props.get("log", []) or []):
+            p_str = str(p).strip()
+            if not p_str:
+                continue
+            d = os.path.dirname(p_str)
+            if d:
+                os.makedirs(d, exist_ok=True)
+                chmod_targets.add(d)
+                parent = os.path.dirname(d)
+                if parent and parent not in (".", "/", "output"):
+                    chmod_targets.add(parent)
+            if os.path.exists(p_str):
+                chmod_targets.add(p_str)
+        for target in sorted(chmod_targets):
+            subprocess.run(["chmod", "-R", "a+rwX", target], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
     manifest_yaml = build_k8s_job_yaml(
         job_name, jobscript_content, gpus=gpus, cpus=cpus, mem_gb=mem_gb, labels=labels, rule=rule,
         config=config, resources=resources, role=role, container_img=container_img,
