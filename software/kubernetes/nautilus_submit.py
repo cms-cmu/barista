@@ -551,6 +551,9 @@ def build_k8s_job_yaml(job_name, jobscript_content, gpus=1, cpus=4, mem_gb=24, l
                 source "{WORKDIR}/software/combine/apptainer_env.sh" 2>/dev/null || true
             elif [ -r /srv/apptainer_env.sh ]; then
                 source /srv/apptainer_env.sh 2>/dev/null || true
+            fi
+            if [ -n "$PY_BIN" ] && ! "$PY_BIN" -c "import snakemake" >/dev/null 2>&1; then
+                "$PY_BIN" -m pip install --user --no-cache-dir --quiet snakemake==9.27.0 2>/dev/null || true
             fi"""
     else:
         role_bootstrap = f"""            export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
@@ -598,12 +601,10 @@ spec:
                 export LD_LIBRARY_PATH="/usr/local/nvidia/lib64:${{LD_LIBRARY_PATH:-}}"
             fi
             export PYTHONPATH=/workspace/shared/lib/python3.11/site-packages:{WORKDIR}:$PYTHONPATH
-            chown "$(id -u):$(id -g)" {WORKDIR}/proxy/x509_proxy 2>/dev/null || true
-            chmod 600 {WORKDIR}/proxy/x509_proxy 2>/dev/null || true
-            if [ -s "{WORKDIR}/proxy/x509_proxy" ]; then
+            if [ -r "{WORKDIR}/proxy/x509_proxy" ] && [ -s "{WORKDIR}/proxy/x509_proxy" ]; then
                 install -m 600 "{WORKDIR}/proxy/x509_proxy" /tmp/x509_proxy
                 export X509_USER_PROXY=/tmp/x509_proxy
-            else
+            elif [ -s "{WORKDIR}/proxy/x509_proxy" ]; then
                 export X509_USER_PROXY={WORKDIR}/proxy/x509_proxy
             fi
             if [ -d /cvmfs/cms.cern.ch/grid/etc/grid-security/certificates ]; then
