@@ -289,7 +289,8 @@ def apply_jerc_corrections_jsonpog(
     logging.info(f"Applying JSON-POG JEC/JER corrections for {dataset}")
 
     jec_meta     = corrections_metadata.get("jec")
-    if not jec_meta or not os.path.exists(jec_meta.get("file", "")) or _get_correction_set(jec_meta["file"]) is None:
+    jerc_file    = jec_meta.get("file", "") if jec_meta else ""
+    if not jerc_file or _get_correction_set(jerc_file) is None:
         logging.warning("JEC correction file not found or not configured. Returning uncorrected jets.")
         return event[collection]
 
