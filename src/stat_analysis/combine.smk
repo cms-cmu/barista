@@ -218,6 +218,7 @@ rule workspace:
     shell:
         """
         . software/combine/apptainer_env.sh 2>/dev/null || . /srv/apptainer_env.sh 2>/dev/null || true
+        set -o pipefail
         if [ "${{SLURM_PROCID:-0}}" -ne 0 ]; then
             echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
             exit 0
@@ -280,6 +281,7 @@ rule limits:
     shell:
         """
         . software/combine/apptainer_env.sh 2>/dev/null || . /srv/apptainer_env.sh 2>/dev/null || true
+        set -o pipefail
         if [ "${{SLURM_PROCID:-0}}" -ne 0 ]; then
             echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
             exit 0
@@ -358,6 +360,7 @@ rule plot_limits:
     shell:
         """
         . software/combine/apptainer_env.sh 2>/dev/null || . /srv/apptainer_env.sh 2>/dev/null || true
+        set -o pipefail
         python3 {input.plot_script} -i {input.json} -o {output.pdf} --poi r{params.signallabel} > {log} 2>&1
         """
 
@@ -377,6 +380,7 @@ rule significance:
     shell:
         """
         . software/combine/apptainer_env.sh 2>/dev/null || . /srv/apptainer_env.sh 2>/dev/null || true
+        set -o pipefail
         if [ "${{SLURM_PROCID:-0}}" -ne 0 ]; then
             echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
             exit 0
@@ -512,6 +516,7 @@ rule likelihood_scan_snapshot:
     shell:
         """
         . software/combine/apptainer_env.sh 2>/dev/null || . /srv/apptainer_env.sh 2>/dev/null || true
+        set -o pipefail
         if [ "${{SLURM_PROCID:-0}}" -ne 0 ]; then
             echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
             exit 0
@@ -599,6 +604,7 @@ rule likelihood_scan_chunk:
     shell:
         """
         . software/combine/apptainer_env.sh 2>/dev/null || . /srv/apptainer_env.sh 2>/dev/null || true
+        set -o pipefail
         if [ "${{SLURM_PROCID:-0}}" -ne 0 ]; then
             echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
             exit 0
@@ -683,6 +689,7 @@ rule likelihood_scan:
     shell:
         """
         . software/combine/apptainer_env.sh 2>/dev/null || . /srv/apptainer_env.sh 2>/dev/null || true
+        set -o pipefail
         if [ "${{SLURM_PROCID:-0}}" -ne 0 ]; then
             echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
             exit 0
@@ -801,6 +808,7 @@ rule impacts_initial_fit:
     shell:
         """
         . software/combine/apptainer_env.sh 2>/dev/null || . /srv/apptainer_env.sh 2>/dev/null || true
+        set -o pipefail
         if [ "${{SLURM_PROCID:-0}}" -ne 0 ]; then
             echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
             exit 0
@@ -876,6 +884,7 @@ rule impacts_do_fits:
     shell:
         """
         . software/combine/apptainer_env.sh 2>/dev/null || . /srv/apptainer_env.sh 2>/dev/null || true
+        set -o pipefail
         if [ "${{SLURM_PROCID:-0}}" -ne 0 ]; then
             echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
             exit 0
@@ -949,6 +958,7 @@ rule impacts_collect:
     shell:
         """
         . software/combine/apptainer_env.sh 2>/dev/null || . /srv/apptainer_env.sh 2>/dev/null || true
+        set -o pipefail
         if [ "${{SLURM_PROCID:-0}}" -ne 0 ]; then
             echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
             exit 0
@@ -967,18 +977,18 @@ rule impacts_collect:
         # Check if running in stat_only mode
         if [[ "{wildcards.path}" == *"stat_only"* ]] || [ "{params.stat_only}" = "True" ] || [ "{params.stat_only}" = "1" ] || [ -f $FITS_DONE_DIR/stat_only ]; then
             echo "stat_only is enabled. Creating dummy impacts plot."
-            python3 -c "import sys, matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt; fig, ax = plt.subplots(); ax.text(0.5, 0.5, 'stat_only is enabled (Impacts not run)', ha='center', va='center', fontsize=14); ax.axis('off'); plt.savefig('$OUT_FILE')"
+            python3 -c "import sys, matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt; fig, ax = plt.subplots(); ax.text(0.5, 0.5, 'stat_only is enabled (Impacts not run)', ha='center', va='center', fontsize=14); ax.axis('off'); plt.savefig('$OUT_FILE'); plt.savefig('${{OUT_FILE%.pdf}}_page1.png', dpi=150)"
             exit 0
         fi
 
         if [ -f $FITS_DONE_DIR/no_nuisances ]; then
-            python3 -c "import sys, matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt; fig, ax = plt.subplots(); ax.text(0.5, 0.5, 'No Nuisance Parameters in Datacard (Impacts not applicable)', ha='center', va='center', fontsize=14); ax.axis('off'); plt.savefig('$OUT_FILE')"
+            python3 -c "import sys, matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt; fig, ax = plt.subplots(); ax.text(0.5, 0.5, 'No Nuisance Parameters in Datacard (Impacts not applicable)', ha='center', va='center', fontsize=14); ax.axis('off'); plt.savefig('$OUT_FILE'); plt.savefig('${{OUT_FILE%.pdf}}_page1.png', dpi=150)"
             exit 0
         fi
 
         if ! compgen -G "$FITS_DONE_DIR/higgsCombine_paramFit_$(basename {input.workspace} .root)_*.root" > /dev/null; then
             echo "No paramFit ROOT files found in $FITS_DONE_DIR (stat-only / no nuisances). Creating placeholder impacts plot."
-            python3 -c "import sys, matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt; fig, ax = plt.subplots(); ax.text(0.5, 0.5, 'No Nuisance Parameters in Datacard (Impacts not applicable)', ha='center', va='center', fontsize=14); ax.axis('off'); plt.savefig('$OUT_FILE')"
+            python3 -c "import sys, matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt; fig, ax = plt.subplots(); ax.text(0.5, 0.5, 'No Nuisance Parameters in Datacard (Impacts not applicable)', ha='center', va='center', fontsize=14); ax.axis('off'); plt.savefig('$OUT_FILE'); plt.savefig('${{OUT_FILE%.pdf}}_page1.png', dpi=150)"
             exit 0
         fi
 
@@ -1019,6 +1029,7 @@ rule gof_data:
     shell:
         """
         . software/combine/apptainer_env.sh 2>/dev/null || . /srv/apptainer_env.sh 2>/dev/null || true
+        set -o pipefail
         if [ "${{SLURM_PROCID:-0}}" -ne 0 ]; then
             echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
             exit 0
@@ -1073,6 +1084,7 @@ rule gof_toys_chunk:
     shell:
         """
         . software/combine/apptainer_env.sh 2>/dev/null || . /srv/apptainer_env.sh 2>/dev/null || true
+        set -o pipefail
         if [ "${{SLURM_PROCID:-0}}" -ne 0 ]; then
             echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
             exit 0
@@ -1135,6 +1147,7 @@ rule gof:
     shell:
         """
         . software/combine/apptainer_env.sh 2>/dev/null || . /srv/apptainer_env.sh 2>/dev/null || true
+        set -o pipefail
         if [ "${{SLURM_PROCID:-0}}" -ne 0 ]; then
             echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
             exit 0
@@ -1182,6 +1195,7 @@ rule fit_diagnostics_bonly:
     shell:
         """
         . software/combine/apptainer_env.sh 2>/dev/null || . /srv/apptainer_env.sh 2>/dev/null || true
+        set -o pipefail
         if [ "${{SLURM_PROCID:-0}}" -ne 0 ]; then
             echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
             exit 0
@@ -1262,6 +1276,7 @@ rule fit_diagnostics_sb:
     shell:
         """
         . software/combine/apptainer_env.sh 2>/dev/null || . /srv/apptainer_env.sh 2>/dev/null || true
+        set -o pipefail
         if [ "${{SLURM_PROCID:-0}}" -ne 0 ]; then
             echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
             exit 0
@@ -1415,6 +1430,7 @@ rule postfit:
     shell:
         """
         . software/combine/apptainer_env.sh 2>/dev/null || . /srv/apptainer_env.sh 2>/dev/null || true
+        set -o pipefail
         if [ "${{SLURM_PROCID:-0}}" -ne 0 ]; then
             echo "Skipping duplicate Slurm task (SLURM_PROCID=$SLURM_PROCID)"
             exit 0
@@ -1457,6 +1473,7 @@ rule correlation_matrix:
     shell:
         """
         . software/combine/apptainer_env.sh 2>/dev/null || . /srv/apptainer_env.sh 2>/dev/null || true
+        set -o pipefail
         python3 {input.extract_script} {input.root} fit_s -o {output.json} > {log} 2>&1 && \
         python3 {input.plot_script} -i {output.json} -o {output.pdf} --threshold {params.threshold} >> {log} 2>&1
         """
@@ -1475,6 +1492,7 @@ rule plot_s_over_b:
     shell:
         """
         . software/combine/apptainer_env.sh 2>/dev/null || . /srv/apptainer_env.sh 2>/dev/null || true
+        set -o pipefail
         python3 {input.plot_script} -i {input.root} -o {output.pdf} --poi r{params.signallabel} > {log} 2>&1
         """
 
@@ -1487,6 +1505,7 @@ rule pdf_to_png:
     shell:
         """
         . software/combine/apptainer_env.sh 2>/dev/null || . /srv/apptainer_env.sh 2>/dev/null || true
+        set -o pipefail
         python3 {input.script} {input.pdf} > {log} 2>&1
         """
 
@@ -1499,6 +1518,7 @@ rule split_impacts:
     shell:
         """
         . software/combine/apptainer_env.sh 2>/dev/null || . /srv/apptainer_env.sh 2>/dev/null || true
+        set -o pipefail
         LOG=$(pwd)/{log}
         mkdir -p $(dirname $LOG)
         (
@@ -1518,10 +1538,14 @@ rule split_impacts:
             done
         else
             echo "Falling back to pdfseparate + pdftocairo"
-            pdfseparate {input.pdf} {output.dir}/page_%d.pdf
-            for f in {output.dir}/*.pdf; do
-                pdftocairo -singlefile -cropbox -png "$f" "${{f%.pdf}}"
-            done
+            if command -v pdfseparate >/dev/null 2>&1 && command -v pdftocairo >/dev/null 2>&1; then
+                pdfseparate {input.pdf} {output.dir}/page_%d.pdf
+                for f in {output.dir}/*.pdf; do
+                    pdftocairo -singlefile -cropbox -png "$f" "${{f%.pdf}}"
+                done
+            else
+                python3 -c "import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt; fig, ax = plt.subplots(); ax.text(0.5, 0.5, 'Impacts PDF generated (PNG rasterizer unavailable)', ha='center', va='center', fontsize=14); ax.axis('off'); plt.savefig('{output.dir}/page_1.png', dpi=150)"
+            fi
         fi
         ) > $LOG 2>&1
         """
