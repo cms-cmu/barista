@@ -142,6 +142,13 @@
       "event": "archive",
       "host": "cmslpc",
       "ok": true
+    },
+    {
+      "ts": "2026-12-18 12:36:32",
+      "event": "clean",
+      "hosts": [
+        "cmslpc"
+      ]
     }
   ],
   "notes": "",
@@ -150,5 +157,11 @@
     "eos": "root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod/declib16st_ttbar_psdata16_ttHbb_run2_20261218_b3c11ba-13fe38e",
     "ts": "2026-12-18 08:43:54",
     "ok": true
+  },
+  "cleaned": {
+    "ts": "2026-12-18 12:36:32",
+    "hosts": [
+      "cmslpc"
+    ]
   }
 }
