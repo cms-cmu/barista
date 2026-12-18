@@ -40,6 +40,10 @@ def init_arg_parser():
                         default=[], nargs='+',
                         help='If given only plot these hists')
 
+    parser.add_argument('--max-plots', dest="max_plots",
+                        type=int, default=None,
+                        help='Maximum number of variables to plot (prioritizes key physics variables; ignored if --only is set).')
+
     parser.add_argument('-s', '--skip', dest="skip_hists",
                         default=[], nargs='+',
                         help='Name of hists to skip')
