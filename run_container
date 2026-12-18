@@ -1,5 +1,23 @@
 #!/usr/bin/env bash
 
+# Inside a Kubernetes pod (e.g. NRP Nautilus), the pod is already running the
+# target container image; bypass nested Apptainer and execute directly.
+if [ -n "${KUBERNETES_SERVICE_HOST:-}" ]; then
+    case "${1:-}" in
+        combine|classifier|dev|brilcalc|coffea0_7|snakemake|pixi)
+            shift
+            ;;
+    esac
+    if [ "$#" -gt 0 ]; then
+        if [ "$#" -eq 1 ]; then
+            exec bash -c "$1"
+        else
+            exec "$@"
+        fi
+    fi
+    exit 0
+fi
+
 # --- Configuration ---
 # Image Definitions
 COFFEA_IMAGE="${COFFEA_IMAGE:-docker://gitlab-registry.cern.ch/cms-cmu/barista:latest}"
@@ -50,6 +68,10 @@ _bind_listed() {
 
 check_apptainer() {
     command -v apptainer >/dev/null 2>&1 || { error "Apptainer is not installed. Aborting."; exit 1; }
+}
+
+in_k8s_without_apptainer() {
+    [ -n "${KUBERNETES_SERVICE_HOST:-}" ] && ! command -v apptainer >/dev/null 2>&1
 }
 
 add_x509_proxy_flags() {
@@ -600,6 +622,13 @@ EOF
 # --- Container Functions ---
 
 run_coffea() {
+    if in_k8s_without_apptainer; then
+        if [ $# -eq 0 ]; then
+            exec /bin/bash
+        else
+            exec "$@"
+        fi
+    fi
     check_apptainer
     info "Running Coffea container..."
     setup_lpc_jobqueue
@@ -1102,6 +1131,20 @@ run_coffea_dev() {
 }
 
 run_combine() {
+    if in_k8s_without_apptainer; then
+        if [ -r "software/combine/apptainer_env.sh" ]; then
+            # shellcheck disable=SC1091
+            . software/combine/apptainer_env.sh 2>/dev/null || true
+        elif [ -r "/srv/apptainer_env.sh" ]; then
+            # shellcheck disable=SC1091
+            . /srv/apptainer_env.sh 2>/dev/null || true
+        fi
+        if [ -z "$*" ]; then
+            exec /bin/bash
+        else
+            exec /bin/bash -c "$*"
+        fi
+    fi
     check_apptainer
     info "Running Combine container..."
     touch "$PWD/.python_history"
@@ -1141,6 +1184,13 @@ run_brilcalc() {
 }
 
 run_classifier() {
+    if in_k8s_without_apptainer; then
+        if [ $# -eq 0 ]; then
+            exec /bin/bash
+        else
+            exec "$@"
+        fi
+    fi
     check_apptainer
     info "Running Classifier container..."
 

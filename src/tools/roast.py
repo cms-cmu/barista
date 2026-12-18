@@ -1505,6 +1505,9 @@ def cmd_validate(args) -> None:
 
 def _phase_host(args, ph: str, host: str) -> str:
     """Where a phase runs: its host in the workflow registry, unless a `roast new` flag moves it."""
+    all_on = getattr(args, "all_on", None)
+    if all_on and host in ("cmslpc", "falcon"):
+        return all_on
     if getattr(args, "lxplus", False) and host in ("cmslpc", "falcon"):
         # CERN lxplus runs the whole chain: processors on HTCondor through dask_lxplus, and the
         # classifier rules of phases C/D as HTCondor jobs, trainings on GPUs (run_container picks the
@@ -1528,6 +1531,10 @@ def _phase_host(args, ph: str, host: str) -> str:
 
 def cmd_new(args) -> None:
     cfg = load_config()
+    if getattr(args, "all_on", None):
+        clash = [f for f in ("lxplus", "cmslpc", "bridges2", "delta", "nautilus", "gcp") if getattr(args, f, False)]
+        if clash:
+            die(f"--all-on puts every phase on {args.all_on}; it cannot be combined with --{clash[0]}")
     if getattr(args, "lxplus", False):
         clash = [f for f in ("cmslpc", "bridges2", "delta", "nautilus", "gcp") if getattr(args, f, False)]
         if clash:
@@ -2404,9 +2411,10 @@ def _nautilus_bootstrap_block(r: dict, ckpt: str, ref: str) -> str:
         lines.extend([
             f"{indent}if [ ! -d {shlex.quote(ckpt)}/src ]; then",
             f"{indent}    echo \"[bootstrap] fetching barista {barista_sha[:7]} from {b_url}\"",
-            f"{indent}    python3 -c 'import io, sys, tarfile, urllib.request; "
-            f"data = urllib.request.urlopen(sys.argv[1], timeout=120).read(); "
-            f"skip = (\"roasts/\", \"src/data/\", \"docs/\"); "
+            f"{indent}    python3 -c 'import io, os, sys, tarfile, urllib.request; "
+            f"req = urllib.request.Request(sys.argv[1], headers={{\"PRIVATE-TOKEN\": os.environ[\"GITLAB_TOKEN\"]}} if os.environ.get(\"GITLAB_TOKEN\") else {{}}); "
+            f"data = urllib.request.urlopen(req, timeout=120).read(); "
+            f"skip = (\"roasts/\", \"docs/\"); "
             f"tf = tarfile.open(fileobj=io.BytesIO(data), mode=\"r:gz\"); "
             f"members = []; "
             f"["
@@ -2424,9 +2432,10 @@ def _nautilus_bootstrap_block(r: dict, ckpt: str, ref: str) -> str:
             f"{indent}if [ ! -d {shlex.quote(ckpt)}/coffea4bees/workflows ]; then",
             f"{indent}    echo \"[bootstrap] fetching coffea4bees {c4b_sha[:7]} from {c_url}\"",
             f"{indent}    mkdir -p {shlex.quote(ckpt)}/coffea4bees",
-            f"{indent}    python3 -c 'import io, sys, tarfile, urllib.request; "
-            f"data = urllib.request.urlopen(sys.argv[1], timeout=120).read(); "
-            f"skip = (\"jet_clustering/\", \"archive/\", \"metadata/weights/\", \"metadata/friends/\", \"analysis/trigger_emulator/data/\", \"hemisphere_mixing/\"); "
+            f"{indent}    python3 -c 'import io, os, sys, tarfile, urllib.request; "
+            f"req = urllib.request.Request(sys.argv[1], headers={{\"PRIVATE-TOKEN\": os.environ[\"GITLAB_TOKEN\"]}} if os.environ.get(\"GITLAB_TOKEN\") else {{}}); "
+            f"data = urllib.request.urlopen(req, timeout=120).read(); "
+            f"skip = (\"jet_clustering/\", \"archive/\", \"analysis/trigger_emulator/data/\", \"hemisphere_mixing/\"); "
             f"tf = tarfile.open(fileobj=io.BytesIO(data), mode=\"r:gz\"); "
             f"members = []; "
             f"["
@@ -2492,8 +2501,18 @@ def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args
     unlock = f"snakemake -s {shlex.quote(smk)} {tgts + ' ' if tgts else ''}--configfile {configfile} --profile {shlex.quote(profile)} --unlock || true\n" if resume else ""
 
     extra_env_lines = [f"                  export NAUTILUS_NAMESPACE={shlex.quote(ns)}"]
+    if name not in ("C", "D", "BKG_C"):
+        extra_env_lines.append("                  export NAUTILUS_ALL=true")
     if hc.get("image"):
         extra_env_lines.append(f"                  export NAUTILUS_IMAGE={shlex.quote(str(hc['image']))}")
+    if hc.get("analysis_image"):
+        extra_env_lines.append(f"                  export NAUTILUS_ANALYSIS_IMAGE={shlex.quote(str(hc['analysis_image']))}")
+    if hc.get("combine_image"):
+        extra_env_lines.append(f"                  export NAUTILUS_COMBINE_IMAGE={shlex.quote(str(hc['combine_image']))}")
+    if hc.get("cpu_workers"):
+        extra_env_lines.append(f"                  export NAUTILUS_CPU_WORKERS={int(hc['cpu_workers'])}")
+    if hc.get("cpu_mem_gb"):
+        extra_env_lines.append(f"                  export NAUTILUS_CPU_MEM_GB={int(hc['cpu_mem_gb'])}")
     if "enable_cvmfs" in hc:
         extra_env_lines.append(f"                  export NAUTILUS_ENABLE_CVMFS={'true' if hc['enable_cvmfs'] else 'false'}")
     eval_cpu = cfg.get("eval_threads") or cfg.get("eval_cpu") or hc.get("eval_cpu")
@@ -2564,6 +2583,13 @@ def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args
               - name: orchestrator
                 image: {orch_image}
                 imagePullPolicy: IfNotPresent
+                env:
+                - name: GITLAB_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: gitlab-archive-token
+                      key: token
+                      optional: true
                 workingDir: /workspace
                 command: ["bash", "-c"]
                 args:
@@ -4732,10 +4758,118 @@ def _sync_nautilus_to_host(cfg: dict, r: dict, target_host: str = "cmslpc", publ
         info(f"[{source_host}] sync to [{target_host}] returned code {p2.returncode}")
 
 
+def _run_nautilus_copy_job(
+    cfg: dict,
+    r: dict,
+    host: str,
+    script: str,
+    label_suffix: str,
+    stdin_text: str | None = None,
+    timeout: int = 900,
+) -> subprocess.CompletedProcess:
+    """Run a short-lived barista:latest Kubernetes Job on *host* for publish/archive XRootD transfers."""
+    hc = host_cfg(cfg, host)
+    ns = hc.get("namespace", "cms-cmu")
+    ctx = hc.get("context", "")
+    user = hc.get("user", getpass.getuser())
+    ckpt = r["hosts"][host]["checkout"]
+    ref = hc.get("reference", f"/workspace/users/{user}/barista")
+    _ensure_storage_helper(ns, ctx=ctx, host=host)
+    _push_nautilus_proxy(cfg, ns, [f"{ckpt}/proxy/x509_proxy", f"{ref}/proxy/x509_proxy"], ctx=ctx, host=host)
+
+    import base64
+    b64_script = base64.b64encode(script.encode("utf-8")).decode("utf-8")
+    if stdin_text is not None:
+        b64_stdin = base64.b64encode(stdin_text.encode("utf-8")).decode("utf-8")
+        run_cmd = f'echo "{b64_stdin}" | base64 -d > /tmp/stdin_payload && bash /tmp/copy_script.sh < /tmp/stdin_payload'
+    else:
+        run_cmd = "bash /tmp/copy_script.sh"
+
+    roast_hash = hashlib.sha256(r["id"].encode("utf-8")).hexdigest()[:6]
+    uid = uuid.uuid4().hex[:6]
+    jname = f"smk-{roast_hash}-{label_suffix}-{uid}"[:63].strip("-")
+    roast_label = r["id"] if len(r["id"]) <= 63 else f"{r['id'][:50]}-{hashlib.sha256(r['id'].encode()).hexdigest()[:12]}"
+    image = hc.get("analysis_image", "gitlab-registry.nrp-nautilus.io/cms-cmu/barista:latest")
+
+    manifest = textwrap.dedent(f"""\
+        apiVersion: batch/v1
+        kind: Job
+        metadata:
+          name: {jname}
+          namespace: {ns}
+          labels:
+            roast: "{roast_label}"
+            app: "roast-copy"
+        spec:
+          backoffLimit: 0
+          template:
+            spec:
+              restartPolicy: Never
+              containers:
+              - name: copy
+                image: {image}
+                imagePullPolicy: IfNotPresent
+                workingDir: {ckpt}
+                command: ["bash", "-c"]
+                args:
+                - |
+                  set -e
+                  mkdir -p /etc/grid-security && ln -sfn /workspace/shared/certificates /etc/grid-security/certificates 2>/dev/null || true
+                  export X509_CERT_DIR=/etc/grid-security/certificates
+                  if [ -s "{ckpt}/proxy/x509_proxy" ]; then
+                      install -m 600 "{ckpt}/proxy/x509_proxy" /tmp/x509_proxy
+                      export X509_USER_PROXY=/tmp/x509_proxy
+                  fi
+                  cd {ckpt}
+                  echo "{b64_script}" | base64 -d > /tmp/copy_script.sh
+                  {run_cmd}
+                resources:
+                  limits:
+                    cpu: "2"
+                    memory: "4Gi"
+                  requests:
+                    cpu: "2"
+                    memory: "4Gi"
+                volumeMounts:
+                - mountPath: /workspace
+                  name: ceph-storage
+              volumes:
+              - name: ceph-storage
+                persistentVolumeClaim:
+                  claimName: cms-cmu-storage
+    """)
+
+    try:
+        ap = subprocess.run(
+            k8s_cmd("apply", "--validate=false", "-f", "-", context=ctx),
+            input=manifest, text=True, capture_output=True, check=False,
+        )
+        if ap.returncode != 0:
+            return subprocess.CompletedProcess([], ap.returncode, ap.stdout, ap.stderr)
+        w = sh(k8s_cmd("wait", "--for=condition=complete", f"job/{jname}", "-n", ns, f"--timeout={timeout}s", context=ctx), check=False)
+        logs = sh(k8s_cmd("logs", f"job/{jname}", "-n", ns, context=ctx), check=False)
+        return subprocess.CompletedProcess([], w.returncode, logs.stdout, logs.stderr + ("" if w.returncode == 0 else w.stderr))
+    finally:
+        sh(k8s_cmd("delete", "job", jname, "-n", ns, "--ignore-not-found", context=ctx), check=False)
+
+
 def _discover_published_plots(cfg: dict, r: dict, pub_host: str, eos_dir: str) -> list[str]:
     """List relative ``output/...`` image paths (.png/.svg) on *pub_host* (or CERNBox EOS)."""
     hinfo = r.get("hosts", {}).get(pub_host) or {}
     ck = hinfo.get("checkout", "")
+    if pub_host in K8S_HOSTS:
+        hc = host_cfg(cfg, pub_host)
+        ns = hc.get("namespace", "cms-cmu")
+        ctx = hc.get("context", "")
+        find_cmd = (
+            f"cd {rq(ck)} && find -L output -type f \\( -name '*.png' -o -name '*.svg' \\) "
+            "! -path '*/raw/*' ! -path '*/dataprep/*' ! -path '*/singlefiles/*' "
+            "! -path '*_test/*' 2>/dev/null | sort"
+        )
+        res = sh(k8s_cmd("exec", "-i", "storage-helper", "-n", ns, "--", "sh", "-c", find_cmd, context=ctx), check=False)
+        if res.returncode != 0:
+            return []
+        return [ln.strip() for ln in res.stdout.splitlines() if ln.strip().startswith("output/")]
     script = textwrap.dedent(f"""\
         set -uo pipefail
         if [ -n {rq(ck)} ] && [ -d {rq(ck)}/output ]; then
@@ -4782,13 +4916,16 @@ def cmd_publish(args) -> None:
                 if kh in hosts:
                     _sync_nautilus_to_host(cfg, r, "cmslpc", publish_mode=True, source_host=kh)
         for host in hosts:
-            if host in K8S_HOSTS:
+            if host in K8S_HOSTS and "cmslpc" in r.get("hosts", {}):
                 continue
             hinfo = r["hosts"][host]
             info(f"[{host}] publishing to {eos_dir}")
-            res = _run(roast_ssh(cfg, r, host),
-                       _copy_script(r, hinfo["checkout"], "root://eosuser.cern.ch", eos_dir, ps, jobs=args.jobs,
-                                    dry_run=args.dry_run, with_logs=True, htaccess=True), check=False)
+            copy_script = _copy_script(r, hinfo["checkout"], "root://eosuser.cern.ch", eos_dir, ps, jobs=args.jobs,
+                                       dry_run=args.dry_run, with_logs=True, htaccess=True)
+            if host in K8S_HOSTS:
+                res = _run_nautilus_copy_job(cfg, r, host, copy_script, "publish")
+            else:
+                res = _run(roast_ssh(cfg, r, host), copy_script, check=False)
             combined_out = res.stdout + res.stderr
             for line in combined_out.splitlines():
                 if line.startswith("PAGE:"):
@@ -4824,6 +4961,11 @@ def cmd_publish(args) -> None:
         if h not in K8S_HOSTS and h in r.get("hosts", {}):
             pub_host = h
             break
+    if pub_host is None:
+        for h in hosts:
+            if h in r.get("hosts", {}):
+                pub_host = h
+                break
 
     synthesis_data = None
     spec = roast_synthesis.load_synthesis_spec(ROOT, analysis, getattr(args, "synthesis", None))
@@ -4869,19 +5011,22 @@ def cmd_publish(args) -> None:
                         exit 2
                     fi
                 """)
-                target_ssh = roast_ssh(cfg, r, pub_host)
-                if _is_local(target_ssh):
-                    up_res = subprocess.run(
-                        ["bash", "-c", upload_script],
-                        input=fcontent.encode("utf-8"),
-                        capture_output=True,
-                    )
+                if pub_host in K8S_HOSTS:
+                    up_res = _run_nautilus_copy_job(cfg, r, pub_host, upload_script, "pubdoc", stdin_text=fcontent)
                 else:
-                    up_res = subprocess.run(
-                        ["ssh", *ssh_opts(target_ssh), target_ssh, f"bash -l -c {rq(upload_script)}"],
-                        input=fcontent.encode("utf-8"),
-                        capture_output=True,
-                    )
+                    target_ssh = roast_ssh(cfg, r, pub_host)
+                    if _is_local(target_ssh):
+                        up_res = subprocess.run(
+                            ["bash", "-c", upload_script],
+                            input=fcontent.encode("utf-8"),
+                            capture_output=True,
+                        )
+                    else:
+                        up_res = subprocess.run(
+                            ["ssh", *ssh_opts(target_ssh), target_ssh, f"bash -l -c {rq(upload_script)}"],
+                            input=fcontent.encode("utf-8"),
+                            capture_output=True,
+                        )
                 if up_res.returncode != 0:
                     err_msg = up_res.stderr.decode("utf-8", errors="replace").strip()
                     info(f"[{pub_host}] warning: failed to upload {fname}: {err_msg}")
@@ -4916,13 +5061,16 @@ def cmd_archive(args) -> None:
             if kh in hosts:
                 _sync_nautilus_to_host(cfg, r, "cmslpc", source_host=kh)
     for host in hosts:
-        if host in K8S_HOSTS:
+        if host in K8S_HOSTS and "cmslpc" in r.get("hosts", {}):
             continue
         hinfo = r["hosts"][host]
         info(f"[{host}] archiving to {eos_url}/{dst_dir}")
-        res = _run(roast_ssh(cfg, r, host),
-                   _copy_script(r, hinfo["checkout"], eos_url, dst_dir, ps, jobs=args.jobs,
-                                dry_run=args.dry_run, with_logs=True, htaccess=False), check=False)
+        copy_script = _copy_script(r, hinfo["checkout"], eos_url, dst_dir, ps, jobs=args.jobs,
+                                   dry_run=args.dry_run, with_logs=True, htaccess=False)
+        if host in K8S_HOSTS:
+            res = _run_nautilus_copy_job(cfg, r, host, copy_script, "archive")
+        else:
+            res = _run(roast_ssh(cfg, r, host), copy_script, check=False)
         print((res.stdout + res.stderr).strip())
         if args.dry_run:
             continue
@@ -6430,6 +6578,8 @@ def main(argv=None) -> None:
                                                         "--eval-on orchard; give --train-on/--eval-on delta for Delta)")
     s.add_argument("--lxplus", action="store_true", help="run every phase on CERN lxplus instead of cmslpc and Falcon: "
                                                         "processors on HTCondor (dask_lxplus), classifier rules as HTCondor jobs (trainings on GPUs)")
+    s.add_argument("--all-on", choices=["nautilus", "gcp", "lxplus", "falcon", "bridges2", "cmslpc"],
+                   help="route both CPU and GPU phases onto a single host (e.g. --all-on nautilus)")
     s.add_argument("--analysis", help="analysis channel for CERNBox web prod (e.g. HH4b, ttHbb, HH4b_lowpt; default: auto-detected, fallback HH4b)")
     s.add_argument("--no-validate", action="store_true", help="skip automatic preflight configuration validation")
     s.add_argument("--strict", action="store_true", help="treat configuration validation warnings as fatal errors")
