@@ -14,6 +14,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     voms-clients-java \
     # bash tools
     bash-completion \
+    # C++ compiler for torch.compile (Inductor)
+    g++ \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 RUN printf '%s\n' \
     '"cms" "voms-cms-auth.app.cern.ch" "443" "/DC=ch/DC=cern/OU=computers/CN=cms-auth.web.cern.ch" "cms"' \
@@ -24,9 +26,6 @@ RUN mkdir -p /etc/grid-security/vomsdir/cms/ && printf '%s\n' \
     '/DC=ch/DC=cern/CN=CERN Grid Certification Authority' \
     > /etc/grid-security/vomsdir/cms/voms-cms-auth.app.cern.ch.lsc
 ENV VOMS_PROXY_INIT_DONT_VERIFY_AC=1
-# rucio
-RUN mkdir -p /opt/rucio/etc/
-RUN wget -O /opt/rucio/etc/rucio.cfg https://raw.githubusercontent.com/dmwm/CMSRucio/820e1ab3235e9ef0d97671b7da14c8c489d08fb5/docker/rucio_client/rucio-prod.cfg
 # entrypoint
 RUN printf '%s\n' \
     'eval "$(/opt/conda/bin/conda shell.bash hook)"'\

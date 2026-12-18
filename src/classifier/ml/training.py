@@ -357,6 +357,7 @@ class TrainingStage(BenchmarkStage):
                 self.checkpoint
                 and getattr(trainer.device, "type", str(trainer.device)) == "cuda"
                 and cfg.Training.cuda_graph_max_bs > 0
+                and cfg.Training.compile not in ("reduce-overhead", "max-autotune")
                 and cur_bs is not None
                 and cur_bs <= cfg.Training.cuda_graph_max_bs
                 and n_batches > 5

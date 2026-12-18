@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import shutil
 import tempfile
 from collections import defaultdict
 from contextlib import nullcontext
@@ -227,7 +228,23 @@ class _CoReNetNetwork:
         self.spec = spec
         self.roles = dict(inputs)
         self.nn = CoReNet(spec, device=device)
+        self._forward_nn = self.nn
         self.main = spec.outputs[0].hypothesis
+
+    def compile(self, mode: str, backend: str = "inductor"):
+        """Opt-in ``torch.compile`` wrapping only the forward callable (keeping ``self.nn`` clean for state_dict/ONNX)."""
+        if not mode:
+            self._forward_nn = self.nn
+            return
+        dev_type = next((p.device.type for p in self.nn.parameters()), "cpu")
+        if backend == "inductor" and dev_type == "cpu" and shutil.which("g++") is None:
+            logging.warning(
+                "CoReNet: skipping torch.compile on CPU because 'g++' is not installed in this container"
+            )
+            self._forward_nn = self.nn
+            return
+        logging.info(f"CoReNet: enabling torch.compile(mode={mode!r}, backend={backend!r})")
+        self._forward_nn = torch.compile(self.nn, mode=mode, backend=backend)
 
     def inputs(self, batch: BatchType, device: tt.Device, selection: Tensor = None):
         for k, v in batch.items():
@@ -255,7 +272,7 @@ class _CoReNetNetwork:
 
     def forward(self, inputs: dict[str, Tensor]):
         """(class logits, view logits of the main hypothesis or None when it has a single view)"""
-        out = self.nn(inputs)
+        out = self._forward_nn(inputs)
         return out["logits"], out["views"].get(self.main)
 
     def view_names(self) -> list[str] | None:
@@ -723,6 +740,8 @@ class HCRTraining(MultiStageTraining):
             checkpoint=False,
         )
         self._HCR.nn.initMeanStd()
+        if corenet is not None and Training.compile:
+            corenet.compile(Training.compile)
         validation_sets = self._splitter.get()
         training_set = validation_sets[SplitterKeys.training]
         yield BenchmarkStage(
@@ -846,6 +865,8 @@ class HCRModelEval(Model):
             self._corenet = _CoReNetNetwork(device, self._arch.inputs, spec)
             self._nn = self._corenet.nn
         self._nn.load_state_dict(saved["model"])
+        if self._corenet is not None and Training.compile:
+            self._corenet.compile(Training.compile)
         self._views = None if self._corenet is None else self._corenet.view_names()
 
     @property
