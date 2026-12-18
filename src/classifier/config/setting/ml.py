@@ -61,6 +61,9 @@ class Training(GlobalSetting):
     cuda_graph_max_bs: int = 4096
     "enable automatic CUDA Graph capture for training epochs with batch_size <= this threshold (0 disables)"
 
+    compile: str = ""
+    "opt-in torch.compile mode for CoReNet training/evaluation: '' (off), 'default', 'reduce-overhead', 'max-autotune', or 'max-autotune-no-cudagraphs'"
+
     export_onnx: bool = True
     "export CoReNet models to .onnx + .json alongside .pkl at the end of training (skipped with a warning if onnx is not installed)"
     onnx_opset: int = 17
@@ -81,6 +84,17 @@ class Training(GlobalSetting):
         if value is ... or value is None or str(value).lower() in ("none", "null", "off", "false", ""):
             return None
         return int(value)
+
+    @classmethod
+    def set__compile(cls, value: Any):
+        v = "" if value is None or value is ... else str(value).strip().lower()
+        if v in ("", "none", "null", "off", "false", "0"):
+            return ""
+        if v in ("true", "on", "1"):
+            return "default"
+        allowed = ("default", "reduce-overhead", "max-autotune", "max-autotune-no-cudagraphs")
+        assert v in allowed, f"unknown compile mode {value!r} (use one of {allowed})"
+        return v
 
 
 class SplitterKeys(GlobalSetting):
