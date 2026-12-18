@@ -821,7 +821,7 @@ rule impacts_initial_fit:
         fi
 
         # Check if there are any nuisance parameters
-        NUISANCES=$(grep -h "kmax" $(dirname $WORKSPACE_FILE)/*.txt 2>/dev/null | awk '{{print $2}}' | head -n 1 || true)
+        NUISANCES=$(grep -h "kmax" $(dirname $WORKSPACE_FILE)/*.txt $(dirname $(dirname $WORKSPACE_FILE))/datacards/*.txt 2>/dev/null | awk '{{print $2}}' | head -n 1 || true)
         if [ "$NUISANCES" = "0" ]; then
             echo "no_nuisances" > $OUT_FILE
             exit 0
@@ -972,6 +972,12 @@ rule impacts_collect:
         fi
 
         if [ -f $FITS_DONE_DIR/no_nuisances ]; then
+            python3 -c "import sys, matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt; fig, ax = plt.subplots(); ax.text(0.5, 0.5, 'No Nuisance Parameters in Datacard (Impacts not applicable)', ha='center', va='center', fontsize=14); ax.axis('off'); plt.savefig('$OUT_FILE')"
+            exit 0
+        fi
+
+        if ! compgen -G "$FITS_DONE_DIR/higgsCombine_paramFit_$(basename {input.workspace} .root)_*.root" > /dev/null; then
+            echo "No paramFit ROOT files found in $FITS_DONE_DIR (stat-only / no nuisances). Creating placeholder impacts plot."
             python3 -c "import sys, matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt; fig, ax = plt.subplots(); ax.text(0.5, 0.5, 'No Nuisance Parameters in Datacard (Impacts not applicable)', ha='center', va='center', fontsize=14); ax.axis('off'); plt.savefig('$OUT_FILE')"
             exit 0
         fi
