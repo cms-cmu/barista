@@ -3409,7 +3409,9 @@ def _eos_file_counts(cfg: dict, r: dict, items: list[tuple[str, str, str]]) -> d
     svc = service_host(cfg, r)
     ck = (r.get("hosts", {}).get(svc) or {}).get("checkout")
     proxies = proxy_candidates() + ([rq(f"{ck}/proxy/x509_proxy")] if ck else [])
-    res = ssh_run(roast_ssh(cfg, r, svc), _eos_counts_script(items, proxies), check=False)
+    path_setup = (f'[ -d {rq(ck)}/.pixi/envs/default/bin ] && PATH="{ck}/.pixi/envs/default/bin:$PATH"\n'
+                  if ck else "")
+    res = ssh_run(roast_ssh(cfg, r, svc), path_setup + _eos_counts_script(items, proxies), check=False)
     errs = [ln.strip() for ln in res.stderr.splitlines() if "[ERROR]" in ln or "error" in ln.lower()]
     detail = (errs[-1] if errs else (res.stderr.strip().splitlines() or [""])[-1])[:200]
     out = {}
