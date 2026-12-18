@@ -61,6 +61,13 @@ class Training(GlobalSetting):
     cuda_graph_max_bs: int = 4096
     "enable automatic CUDA Graph capture for training epochs with batch_size <= this threshold (0 disables)"
 
+    export_onnx: bool = True
+    "export CoReNet models to .onnx + .json alongside .pkl at the end of training (skipped with a warning if onnx is not installed)"
+    onnx_opset: int = 17
+    "ONNX opset version for CoReNet export"
+    onnx_atol: float = 1e-4
+    "maximum allowed |ONNX - PyTorch| probability difference when verifying exported CoReNet"
+
     @classmethod
     def set__precision(cls, value: str):
         v = (value or "").lower()
