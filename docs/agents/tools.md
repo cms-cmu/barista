@@ -11,7 +11,7 @@ Use this page to find the right script before writing a new one. Run analysis co
 
 | Need | Tool / Entry Point | Key Flags |
 |---|---|---|
-| Render standard analysis plots | `python src/plotting/plots.py` | `-l/--labelNames`, `-o/--outputFolder`, `-m/--metadata`, `--modifiers`, `--only`, `-s/--skip`, `-f/--format`, `--signal`, `--year`, `--category` |
+| Render standard analysis plots | `python src/plotting/plots.py` | `-l/--labelNames`, `-o/--outputFolder`, `-m/--metadata`, `--modifiers`, `--only`, `--max-plots`, `-s/--skip`, `-f/--format`, `--signal`, `--year`, `--category` |
 | Re-plot from saved plot YAMLs | `python src/plotting/plot_from_yaml.py` | `--input_yaml_files`, `-o/--outputFolder` |
 | Build static HTML plot gallery | `python src/plotting/make_gallery.py <plots_dir>` | `--title`, `-m/--metadata`, `--summary`, `--include-prefix`, `--exclude-prefix`, `-o/--output` |
 | Plot Combine limits (generic) | `python src/plotting/make_limit_plot.py` | `-i/--input_files`, `-l/--labels`, `-o/--output`, `-x/--x-label`, `--stat-only`, `--rlabel` |
