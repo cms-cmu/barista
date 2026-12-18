@@ -9,10 +9,13 @@ checkpoint layout, output columns) is unchanged. ``corenet`` is imported only in
 from __future__ import annotations
 
 import copy
+import json
 import logging
+import tempfile
 from collections import defaultdict
 from contextlib import nullcontext
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Iterable
 
 import fsspec
@@ -292,6 +295,190 @@ class _CoReNetNetwork:
     def unfreeze(self, previous: dict[str, bool]):
         for name, p in self.nn.named_parameters():
             p.requires_grad = previous[name]
+
+
+def _corenet_example_inputs(corenet: _CoReNetNetwork, n: int, seed: int = 0) -> tuple[Tensor, ...]:
+    """Build deterministic, physically valid CPU example tensors in ``ExportWrapper.input_names`` order."""
+    gen = torch.Generator(device="cpu").manual_seed(seed)
+    tensors: list[Tensor] = []
+    for role in corenet.nn.leaf_order:
+        n_slots = corenet.spec.roles[role].n
+        feats = list(corenet.spec.collection_of(role).features)
+        x = torch.randn((n, len(feats), n_slots), generator=gen, dtype=torch.float32) * 0.5
+        for i, feat in enumerate(feats):
+            if feat in ("pt", "mass", "m", "e", "energy"):
+                x[:, i, :] = x[:, i, :].abs() * 20.0 + 10.0
+        # Presence channel: +1 for leading role, mixed +1 / -1 for optional/context roles
+        presence = torch.ones((n, 1, n_slots), dtype=torch.float32)
+        if role != corenet.nn.leaf_order[0] and n_slots > 1:
+            presence[:, :, n_slots // 2 :] = -1.0
+        tensors.append(torch.cat([x, presence], dim=1).contiguous())
+    if corenet.nn.dA:
+        a = torch.zeros((n, corenet.nn.dA), dtype=torch.float32)
+        for j, feat in enumerate(corenet.spec.event):
+            if feat.startswith("year_"):
+                a[:, j] = (torch.arange(n) % 2 == (j % 2)).float()
+            elif feat == "year":
+                a[:, j] = 18.0
+            elif "nSelJets" in feat or "nJet" in feat:
+                floor = float(corenet.spec.min_jets_for(feat))
+                a[:, j] = floor + torch.randint(0, 5, (n,), generator=gen).float()
+            else:
+                a[:, j] = torch.randn((n,), generator=gen, dtype=torch.float32) * 0.5 + 1.0
+        tensors.append(a.contiguous())
+    return tuple(tensors)
+
+
+def export_corenet_onnx(
+    corenet: _CoReNetNetwork,
+    input_meta: dict,
+    onnx_path: PathLike,
+    json_path: PathLike | None = None,
+    *,
+    opset: int = 17,
+    atol: float = 1e-4,
+    require_onnx: bool = False,
+) -> dict | None:
+    """Export a trained ``_CoReNetNetwork`` to ONNX + JSON metadata (reusing ``corenet.export``).
+
+    Returns the written metadata dict, or ``None`` when ``onnx`` is not installed and
+    ``require_onnx=False``. Supports both local and remote (``root://``) output paths via ``fsspec``.
+    """
+    try:
+        import onnx
+    except ImportError:
+        if require_onnx:
+            raise
+        logging.warning(
+            "CoReNet ONNX export skipped: 'onnx' package is not installed in this environment."
+        )
+        return None
+
+    from corenet.export import ExportWrapper, export_onnx
+
+    model_cpu = copy.deepcopy(corenet.nn).to("cpu").eval()
+    wrapper = ExportWrapper(model_cpu).eval()
+    batch1 = _corenet_example_inputs(corenet, n=16, seed=0)
+    batch2 = _corenet_example_inputs(corenet, n=7, seed=1)
+
+    with torch.no_grad():
+        ref1 = wrapper(*batch1)
+        ref2 = wrapper(*batch2)
+
+    max_abs_diff: float | None = None
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp_onnx = Path(tmpdir) / "model.onnx"
+        export_onnx(wrapper, batch1, tmp_onnx, opset=opset)
+        onnx.checker.check_model(onnx.load(str(tmp_onnx)))
+
+        try:
+            import numpy as np
+            import onnxruntime as ort
+        except ImportError:
+            logging.info(
+                "CoReNet ONNX exported (opset %d); skipping onnxruntime parity check "
+                "(onnxruntime not installed in this environment).",
+                opset,
+            )
+        else:
+            options = ort.SessionOptions()
+            options.intra_op_num_threads = 1
+            sess = ort.InferenceSession(
+                str(tmp_onnx), options, providers=["CPUExecutionProvider"]
+            )
+            feed_names = {i.name for i in sess.get_inputs()}
+            diffs = []
+            for ref, batch in ((ref1, batch1), (ref2, batch2)):
+                feeds = {
+                    k: v.numpy()
+                    for k, v in zip(wrapper.input_names, batch)
+                    if k in feed_names
+                }
+                got = sess.run(wrapper.output_names, feeds)
+                diffs.append(
+                    max(
+                        float((torch.as_tensor(np.asarray(g)) - r).abs().max())
+                        for r, g in zip(ref, got)
+                    )
+                )
+            max_abs_diff = max(diffs)
+            if max_abs_diff > atol:
+                raise RuntimeError(
+                    f"CoReNet ONNX export parity check failed: max |diff| = {max_abs_diff:.3e} > atol={atol}"
+                )
+            logging.info(
+                "CoReNet ONNX exported (opset %d): max |diff| to PyTorch = %.3e",
+                opset,
+                max_abs_diff,
+            )
+
+        onnx_bytes = tmp_onnx.read_bytes()
+
+    with fsspec.open(onnx_path, "wb") as f:
+        f.write(onnx_bytes)
+
+    onnx_str = str(onnx_path)
+    if json_path is None:
+        json_path = (
+            onnx_str.removesuffix(".onnx") + ".json"
+            if onnx_str.endswith(".onnx")
+            else f"{onnx_str}.json"
+        )
+    meta = {
+        "format": "corenet_onnx",
+        "onnx_file": onnx_str.rsplit("/", 1)[-1],
+        "onnx_opset": opset,
+        "classes": list(corenet.spec.classes),
+        "views": corenet.view_names(),
+        "roles": dict(corenet.roles),
+        "inputs": {
+            k: [None, *t.shape[1:]] for k, t in zip(wrapper.input_names, batch1)
+        },
+        "outputs": list(wrapper.output_names),
+        "input": dict(input_meta),
+        "max_abs_diff": max_abs_diff,
+    }
+    with fsspec.open(json_path, "wt") as f:
+        json.dump(meta, f, indent=2)
+    logging.info(f"Saved CoReNet ONNX model to {onnx_path} and metadata to {json_path}")
+    return meta
+
+
+def export_corenet_checkpoint(
+    pkl_path: PathLike,
+    onnx_path: PathLike | None = None,
+    json_path: PathLike | None = None,
+    *,
+    opset: int = 17,
+    atol: float = 1e-4,
+) -> dict:
+    """Export an already-saved barista CoReNet ``.pkl`` checkpoint to ``.onnx`` + ``.json``."""
+    from corenet.models.config import parse_config
+
+    with fsspec.open(pkl_path, "rb") as f:
+        saved = torch.load(f, map_location="cpu", weights_only=False)
+    arch = HCRArch.load(saved["arch"])
+    if arch.network is None:
+        raise ValueError(f"Checkpoint {pkl_path} is a legacy HCR model, not a CoReNet model")
+    spec = parse_config(copy.deepcopy(arch.resolved))
+    corenet = _CoReNetNetwork(torch.device("cpu"), arch.inputs, spec)
+    corenet.nn.load_state_dict(saved["model"])
+    if onnx_path is None:
+        pkl_str = str(pkl_path)
+        onnx_path = (
+            pkl_str.removesuffix(".pkl") + ".onnx"
+            if pkl_str.endswith(".pkl")
+            else f"{pkl_str}.onnx"
+        )
+    return export_corenet_onnx(
+        corenet=corenet,
+        input_meta=saved["input"],
+        onnx_path=onnx_path,
+        json_path=json_path,
+        opset=opset,
+        atol=atol,
+        require_onnx=True,
+    )
 
 
 class _HCRSkim(Skimmer):
@@ -574,6 +761,15 @@ class HCRTraining(MultiStageTraining):
         output_stage = OutputStage(name="Final", path=f"{self.name}__{self.uuid}.pkl")
         output_path = output_stage.absolute_path
         if not output_path.is_null:
+            input_meta = {
+                k: getattr(InputBranch, k)
+                for k in (
+                    "feature_ancillary",
+                    "feature_CanJet",
+                    "feature_NotCanJet",
+                    "n_NotCanJet",
+                )
+            }
             logging.info(f"Saving model to {output_path}")
             with fsspec.open(output_path, "wb") as f:
                 torch.save(
@@ -583,19 +779,28 @@ class HCRTraining(MultiStageTraining):
                         "uuid": self.uuid,
                         "label": MultiClass.trainable_labels,
                         "arch": self._arch.save(),
-                        "input": {
-                            k: getattr(InputBranch, k)
-                            for k in (
-                                "feature_ancillary",
-                                "feature_CanJet",
-                                "feature_NotCanJet",
-                                "n_NotCanJet",
-                            )
-                        },
+                        "input": input_meta,
                     },
                     MemoryViewIO(f),
                 )
             yield output_stage
+            if corenet is not None and Training.export_onnx:
+                onnx_stage = OutputStage(
+                    name="Final_onnx", path=f"{self.name}__{self.uuid}.onnx"
+                )
+                onnx_abs = onnx_stage.absolute_path
+                json_abs = str(onnx_abs).removesuffix(".onnx") + ".json"
+                exported = export_corenet_onnx(
+                    corenet=corenet,
+                    input_meta=input_meta,
+                    onnx_path=onnx_abs,
+                    json_path=json_abs,
+                    opset=Training.onnx_opset,
+                    atol=Training.onnx_atol,
+                    require_onnx=False,
+                )
+                if exported is not None:
+                    yield onnx_stage
 
 
 class HCRModelEval(Model):
