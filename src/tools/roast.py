@@ -2411,8 +2411,9 @@ def _nautilus_bootstrap_block(r: dict, ckpt: str, ref: str) -> str:
         lines.extend([
             f"{indent}if [ ! -d {shlex.quote(ckpt)}/src ]; then",
             f"{indent}    echo \"[bootstrap] fetching barista {barista_sha[:7]} from {b_url}\"",
-            f"{indent}    python3 -c 'import io, sys, tarfile, urllib.request; "
-            f"data = urllib.request.urlopen(sys.argv[1], timeout=120).read(); "
+            f"{indent}    python3 -c 'import io, os, sys, tarfile, urllib.request; "
+            f"req = urllib.request.Request(sys.argv[1], headers={{\"PRIVATE-TOKEN\": os.environ[\"GITLAB_TOKEN\"]}} if os.environ.get(\"GITLAB_TOKEN\") else {{}}); "
+            f"data = urllib.request.urlopen(req, timeout=120).read(); "
             f"skip = (\"roasts/\", \"docs/\"); "
             f"tf = tarfile.open(fileobj=io.BytesIO(data), mode=\"r:gz\"); "
             f"members = []; "
@@ -2431,8 +2432,9 @@ def _nautilus_bootstrap_block(r: dict, ckpt: str, ref: str) -> str:
             f"{indent}if [ ! -d {shlex.quote(ckpt)}/coffea4bees/workflows ]; then",
             f"{indent}    echo \"[bootstrap] fetching coffea4bees {c4b_sha[:7]} from {c_url}\"",
             f"{indent}    mkdir -p {shlex.quote(ckpt)}/coffea4bees",
-            f"{indent}    python3 -c 'import io, sys, tarfile, urllib.request; "
-            f"data = urllib.request.urlopen(sys.argv[1], timeout=120).read(); "
+            f"{indent}    python3 -c 'import io, os, sys, tarfile, urllib.request; "
+            f"req = urllib.request.Request(sys.argv[1], headers={{\"PRIVATE-TOKEN\": os.environ[\"GITLAB_TOKEN\"]}} if os.environ.get(\"GITLAB_TOKEN\") else {{}}); "
+            f"data = urllib.request.urlopen(req, timeout=120).read(); "
             f"skip = (\"jet_clustering/\", \"archive/\", \"analysis/trigger_emulator/data/\", \"hemisphere_mixing/\"); "
             f"tf = tarfile.open(fileobj=io.BytesIO(data), mode=\"r:gz\"); "
             f"members = []; "
@@ -2581,6 +2583,13 @@ def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args
               - name: orchestrator
                 image: {orch_image}
                 imagePullPolicy: IfNotPresent
+                env:
+                - name: GITLAB_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: gitlab-archive-token
+                      key: token
+                      optional: true
                 workingDir: /workspace
                 command: ["bash", "-c"]
                 args:
