@@ -382,22 +382,10 @@ def plot_comparison_raw(args, saved, files_by_label, files_by_label_compare):
 
 def plot_comparison_dataprep(args, saved, files_by_label, files_by_label_compare):
     """Run dataPrep on raw inputs and plot the comparison of transformed features."""
-    import torch
-
-    nn = _build_model(saved)
-    input_embed = nn.inputEmbed
+    model = _build_model(saved)
     labels = saved["label"]
     input_cfg = saved["input"]
-    ancillary_names = list(input_cfg["feature_ancillary"])
-
-    # dataPrep output tensor descriptions
-    tensor_info = {
-        "j": ["log(1+pt)", "eta", "deltaPhi", "log(1+mass)"],
-        "d": ["log(1+pt)", "eta", "deltaPhi", "log(1+mass)"],
-        "q": ["log(1+pt)", "eta", "log(1+mass)"],
-        "a": [_ancillary_post_name(n) for n in ancillary_names],
-        "o": ["log(1+pt)", "eta", "log(1+mass)", "isSelJet/isCanJet"],
-    }
+    tensor_info = _dataprep_tensor_info(input_cfg)
 
     # Run dataPrep for both
     res_nom = {}
@@ -415,30 +403,14 @@ def plot_comparison_dataprep(args, saved, files_by_label, files_by_label_compare
             j_n, o_n, a_n = _build_tensors(paths_nom, input_cfg, label=label)
             if j_n is not None:
                 print(f"  Running dataPrep nominal ({j_n.shape[0]} events)...")
-                with torch.no_grad():
-                    j_out_n, d_out_n, q_out_n, a_out_n, o_out_n, *_ = input_embed.dataPrep(j_n, o_n, a_n)
-                res_nom[label] = {
-                    "j": j_out_n.numpy(),
-                    "d": d_out_n.numpy(),
-                    "q": q_out_n.numpy(),
-                    "a": a_out_n.numpy(),
-                    "o": o_out_n.numpy() if o_out_n is not None else None,
-                }
+                res_nom[label] = _run_dataprep(model, j_n, o_n, a_n)
 
         if paths_comp:
             print(f"Building comparison tensors for {label} ({len(paths_comp)} files)...")
             j_c, o_c, a_c = _build_tensors(paths_comp, input_cfg, label=label)
             if j_c is not None:
                 print(f"  Running dataPrep comparison ({j_c.shape[0]} events)...")
-                with torch.no_grad():
-                    j_out_c, d_out_c, q_out_c, a_out_c, o_out_c, *_ = input_embed.dataPrep(j_c, o_c, a_c)
-                res_comp[label] = {
-                    "j": j_out_c.numpy(),
-                    "d": d_out_c.numpy(),
-                    "q": q_out_c.numpy(),
-                    "a": a_out_c.numpy(),
-                    "o": o_out_c.numpy() if o_out_c is not None else None,
-                }
+                res_comp[label] = _run_dataprep(model, j_c, o_c, a_c)
 
     dp_dir = os.path.join(args.output_dir, "dataprep")
     if not dp_dir.startswith("root://"):
@@ -873,15 +845,32 @@ def _build_tensors(file_paths, input_cfg, label=None):
 
 
 def _build_model(saved):
-    """Reconstruct HCR model from checkpoint, return the nn module."""
-    import torch
+    """Reconstruct HCR or CoReNet model from checkpoint."""
+    from src.classifier.ml.models.HCR import HCRArch
+
+    arch = HCRArch.load(saved["arch"])
+    if arch.network is not None:
+        from corenet.models.config import parse_config
+        from src.classifier.config.setting.HCR import Input
+        from src.classifier.ml.models.HCR import _CoReNetNetwork, resolve_corenet_spec
+
+        if arch.resolved is not None:
+            spec = parse_config(arch.resolved)
+        else:
+            spec, _ = resolve_corenet_spec(
+                arch, saved["label"], saved["input"]["feature_ancillary"]
+            )
+        inputs = arch.inputs or {"b": Input.CanJet, "other": Input.NotCanJet}
+        corenet = _CoReNetNetwork(device="cpu", inputs=inputs, spec=spec)
+        corenet.nn.load_state_dict(saved["model"])
+        corenet.nn.eval()
+        return corenet
+
     try:
         from coffea4bees.classifier.nn.blocks.HCR import HCR as HCRNet
     except ImportError:
         from src.classifier.nn.blocks.HCR import HCR as HCRNet
-    from src.classifier.ml.models.HCR import HCRArch
 
-    arch = HCRArch.load(saved["arch"])
     extra = {}
     if "offsets" in saved["model"]:
         from coffea4bees.classifier.model.HCR_lowpt import HCR_lowpt as HCRNet
@@ -907,6 +896,65 @@ def _build_model(saved):
     return nn
 
 
+def _dataprep_tensor_info(input_cfg):
+    """Map post-dataPrep tensor keys to human-readable feature names."""
+    ancillary_names = list(input_cfg["feature_ancillary"])
+    extra_can = list(input_cfg.get("feature_CanJet", ()))[4:]
+    extra_notcan = list(input_cfg.get("feature_NotCanJet", ()))[5:]
+    return {
+        "j": ["log(1+pt)", "eta", "deltaPhi", "log(1+mass)"] + extra_can,
+        "d": ["log(1+pt)", "eta", "deltaPhi", "log(1+mass)"],
+        "q": ["log(1+pt)", "eta", "log(1+mass)"],
+        "a": [_ancillary_post_name(n) for n in ancillary_names],
+        "o": ["log(1+pt)", "eta", "log(1+mass)", "isSelJet/isCanJet"] + extra_notcan,
+    }
+
+
+def _run_dataprep(model, j, o, a):
+    """Run input preparation for either legacy HCR or CoReNet, returning dict of numpy tensors."""
+    import torch
+
+    if hasattr(model, "inputEmbed"):
+        with torch.no_grad():
+            j_out, d_out, q_out, a_out, o_out, *_ = model.inputEmbed.dataPrep(j, o, a)
+        return {
+            "j": j_out.numpy(),
+            "d": d_out.numpy(),
+            "q": q_out.numpy(),
+            "a": a_out.numpy(),
+            "o": o_out.numpy() if o_out is not None else None,
+        }
+
+    from src.classifier.config.setting.HCR import Input
+
+    batch = {
+        Input.CanJet: j,
+        Input.NotCanJet: o,
+        Input.ancillary: a,
+    }
+    with torch.no_grad():
+        inputs = model.inputs(batch, device="cpu")
+        prep = model.nn._prepare(inputs)
+    h = model.main
+    hp = prep["hyp"][h]
+    first = hp["first"]
+    slot_feats = hp["slot_feats"][first]
+    j_out = torch.stack(slot_feats, dim=3).reshape(
+        slot_feats[0].shape[0], slot_feats[0].shape[1], -1
+    )
+    d_out = prep["embed_in"][first] if first != h else None
+    q_out = prep["embed_in"][h]
+    a_out = prep["event"]
+    o_out = hp["context"]["feats"] if "context" in hp else None
+    return {
+        "j": j_out.numpy(),
+        "d": d_out.numpy() if d_out is not None else None,
+        "q": q_out.numpy(),
+        "a": a_out.numpy(),
+        "o": o_out.numpy() if o_out is not None else None,
+    }
+
+
 def _ancillary_post_name(raw_name):
     """Map raw ancillary feature name to its post-dataPrep description."""
     if "nSelJets" in raw_name:
@@ -916,23 +964,10 @@ def _ancillary_post_name(raw_name):
 
 def plot_dataprep(args, saved, files_by_label):
     """Run dataPrep on raw inputs and plot the transformed features."""
-    import torch
-
-    nn = _build_model(saved)
-    input_embed = nn.inputEmbed
+    model = _build_model(saved)
     labels = saved["label"]
     input_cfg = saved["input"]
-    ancillary_names = list(input_cfg["feature_ancillary"])
-
-    # dataPrep output tensor descriptions
-    # Feature names are fixed by the dataPrep transform logic
-    tensor_info = {
-        "j": ["log(1+pt)", "eta", "deltaPhi", "log(1+mass)"],
-        "d": ["log(1+pt)", "eta", "deltaPhi", "log(1+mass)"],
-        "q": ["log(1+pt)", "eta", "log(1+mass)"],
-        "a": [_ancillary_post_name(n) for n in ancillary_names],
-        "o": ["log(1+pt)", "eta", "log(1+mass)", "isSelJet/isCanJet"],
-    }
+    tensor_info = _dataprep_tensor_info(input_cfg)
 
     # Run dataPrep per label
     results = {}
@@ -946,15 +981,7 @@ def plot_dataprep(args, saved, files_by_label):
             print(f"  No data loaded for {label}, skipping")
             continue
         print(f"  Running dataPrep ({j.shape[0]} events)...")
-        with torch.no_grad():
-            j_out, d_out, q_out, a_out, o_out, *_ = input_embed.dataPrep(j, o, a)
-        results[label] = {
-            "j": j_out.numpy(),
-            "d": d_out.numpy(),
-            "q": q_out.numpy(),
-            "a": a_out.numpy(),
-            "o": o_out.numpy() if o_out is not None else None,
-        }
+        results[label] = _run_dataprep(model, j, o, a)
 
     dp_dir = os.path.join(args.output_dir, "dataprep")
     if not dp_dir.startswith("root://"):
