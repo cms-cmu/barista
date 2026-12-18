@@ -243,16 +243,6 @@ class _Fill(Generic[HistType], Configurable, namespace="hist.Fill"):
                     mask_categories.append(category)
                 else:
                     fill_args[category] = field
-        # Pre-resolve FieldLike fill arguments on full `events` once to avoid repeated traversals
-        field_cache: dict[str, Any] = {}
-        for k, v in fill_args.items():
-            if (isinstance(v, str) and k in hists._categories) or isinstance(
-                v, bool | RealNumber
-            ):
-                continue
-            if check_type(v, FieldLike):
-                field_cache[k] = self._get_fill_arg(lambda v=v: get_field(events, v))
-
         def _to_clean_numpy(arr: ak.Array) -> np.ndarray:
             try:
                 np_arr = ak.to_numpy(arr)
@@ -275,13 +265,56 @@ class _Fill(Generic[HistType], Configurable, namespace="hist.Fill"):
                     return ak.to_numpy(ak.fill_none(arr, -999999))
                 return ak.to_numpy(ak.fill_none(arr, np.nan))
 
+        # Pre-resolve FieldLike fill arguments on full `events` once to avoid repeated traversals.
+        # For concrete awkward arrays, also cache max_depth and pre-convert depth-1 arrays to clean
+        # NumPy once outside the mask loop (turns repeated ak bool-masking into cheap NumPy indexing).
+        has_callable = False
+        field_cache: dict[str, Any] = {}
+        depth_cache: dict[str, int] = {}
+        np_field_cache: dict[str, np.ndarray] = {}
+        for k, v in fill_args.items():
+            if (isinstance(v, str) and k in hists._categories) or isinstance(
+                v, bool | RealNumber
+            ):
+                continue
+            if check_type(v, FieldLike):
+                val = self._get_fill_arg(lambda v=v: get_field(events, v))
+                field_cache[k] = val
+                if val is not _MissingFillValue and isinstance(val, self.__backend__.anyarray):
+                    d = akext.max_depth(val)
+                    depth_cache[k] = d
+                    if d == 1 and isinstance(val, ak.Array):
+                        np_field_cache[k] = _to_clean_numpy(val)
+            elif isinstance(v, self.__backend__.anyarray):
+                d = akext.max_depth(v)
+                depth_cache[k] = d
+                if d == 1 and isinstance(v, ak.Array):
+                    np_field_cache[k] = _to_clean_numpy(v)
+            elif isinstance(v, Callable):
+                has_callable = True
+
         for fill_values in hists._generate_category_combinations(mask_categories):
             mask = and_fields(
                 events, *(_fill_field(f"{k}.{v}") for k, v in fill_values.items())
             )
-            masked = events if mask is None else events[mask]
-            if self.__backend__.check_empty_mask and len(masked) == 0:
-                continue
+            if mask is None:
+                if self.__backend__.check_empty_mask and len(events) == 0:
+                    continue
+                mask_idx = None
+                masked = events if has_callable else None
+            elif isinstance(mask, ak.Array) or isinstance(mask, np.ndarray):
+                # Convert boolean mask to integer indices ONCE per category combination
+                # so Awkward avoids re-running _normalise_item_bool_to_int on every field.
+                mask_np = np.asarray(_to_clean_numpy(mask) if isinstance(mask, ak.Array) else mask, dtype=bool)
+                if self.__backend__.check_empty_mask and not mask_np.any():
+                    continue
+                mask_idx = np.flatnonzero(mask_np)
+                masked = events[mask_idx] if has_callable else None
+            else:
+                masked = events[mask]
+                if self.__backend__.check_empty_mask and len(masked) == 0:
+                    continue
+                mask_idx = mask
             for k, v in fill_args.items():
                 try:
                     if (isinstance(v, str) and k in hists._categories) or isinstance(
@@ -292,12 +325,16 @@ class _Fill(Generic[HistType], Configurable, namespace="hist.Fill"):
                         val = field_cache[k]
                         if val is _MissingFillValue:
                             fill_values[k] = _MissingFillValue
+                        elif k in np_field_cache:
+                            fill_values[k] = np_field_cache[k] if mask_idx is None else np_field_cache[k][mask_idx]
                         elif isinstance(val, self.__backend__.anyarray):
-                            fill_values[k] = val if mask is None else val[mask]
+                            fill_values[k] = val if mask_idx is None else val[mask_idx]
                         else:
                             fill_values[k] = val
+                    elif k in np_field_cache:
+                        fill_values[k] = np_field_cache[k] if mask_idx is None else np_field_cache[k][mask_idx]
                     elif isinstance(v, self.__backend__.anyarray):
-                        fill_values[k] = v if mask is None else v[mask]
+                        fill_values[k] = v if mask_idx is None else v[mask_idx]
                     elif isinstance(v, Callable):
                         fill_values[k] = self._get_fill_arg(lambda v=v: v(masked))
                     else:
@@ -307,6 +344,7 @@ class _Fill(Generic[HistType], Configurable, namespace="hist.Fill"):
                         f'\nWhile preparing fill value "{_fill_repr(k)}" from\n  {type(v)}\n{indent(pretty_repr(v), "    ")}\n the above error occurred.'
                     )
             numpy_cache: dict[int, tuple[ak.Array, np.ndarray]] = {}
+            bcast_cache: dict[tuple[str, ...], dict[str, Any]] = {}
             for name in self._fills:
                 hist_args = {}
                 try:
@@ -326,18 +364,23 @@ class _Fill(Generic[HistType], Configurable, namespace="hist.Fill"):
                         fill = fill_values[v]
                         if isinstance(fill, self.__backend__.anyarray):
                             arrays[v] = fill
-                            depths[v] = akext.max_depth(fill)
+                            d = depth_cache.get(v)
+                            depths[v] = akext.max_depth(fill) if d is None else d
                     if arrays:
                         all_depth_1 = all(d == 1 for d in depths.values())
                         if not all_depth_1:
                             depths_set = set(depths.values())
                             if len(depths_set) > 1:
-                                arrays = dict(
-                                    zip(arrays.keys(), _ak.broadcast_arrays(*arrays.values()))
-                                )
+                                bkey = tuple(sorted(arrays.keys()))
+                                if bkey in bcast_cache:
+                                    arrays = bcast_cache[bkey]
+                                else:
+                                    arrays = dict(
+                                        zip(arrays.keys(), _ak.broadcast_arrays(*arrays.values()))
+                                    )
+                                    bcast_cache[bkey] = arrays
                             if max(depths_set) > 1:
-                                for k in arrays:
-                                    arrays[k] = _ak.ravel(arrays[k])
+                                arrays = {k: _ak.ravel(val) for k, val in arrays.items()}
                     for k, v in fills.items():
                         if (fill := arrays.get(v)) is None:
                             fill = fill_values[v]
