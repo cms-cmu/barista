@@ -546,7 +546,10 @@ def build_k8s_job_yaml(job_name, jobscript_content, gpus=1, cpus=4, mem_gb=24, l
 """
 
     if role == "combine":
-        role_bootstrap = f"""            PY_BIN="/workspace/users/algomez/barista/.pixi/envs/default/bin/python"
+        role_bootstrap = f"""            export HOME=/tmp
+            export XDG_CACHE_HOME=/tmp/.cache
+            mkdir -p /tmp/.cache
+            PY_BIN="/workspace/users/algomez/barista/.pixi/envs/default/bin/python"
             if [ ! -x "$PY_BIN" ]; then
                 PY_BIN="$(command -v python3 2>/dev/null || true)"
             fi
@@ -629,6 +632,9 @@ spec:
             echo "{b64_script}" | base64 -d > /tmp/jobscript.sh
             if [ -n "$PY_BIN" ]; then
                 sed -i "s|/opt/conda/envs/snakemake/bin/python[0-9.]*|$PY_BIN|g" /tmp/jobscript.sh 2>/dev/null || true
+            fi
+            if [ "{role}" = "combine" ]; then
+                sed -i "s|/root/.cache|/tmp/.cache|g" /tmp/jobscript.sh 2>/dev/null || true
             fi
             exec bash /tmp/jobscript.sh
         resources:
