@@ -130,7 +130,6 @@ def _HCRInput(batch: BatchType, device: tt.Device, selection: Tensor = None):
 
 _CORENET_ARCH_FIELDS = frozenset(("network", "inputs", "architecture", "resolved"))
 _CORENET_ARCH_KEYS = ("n_features", "attention", "use_attention_gate", "use_kv_proj")
-_CORENET_FINETUNE_PREFIX = ("head_main.", "head_era.")  # output layers: what HCR's fine-tuning leaves trainable
 
 
 def resolve_corenet_spec(arch: HCRArch, labels: Iterable[str], event: Iterable[str]):
@@ -263,26 +262,30 @@ class _CoReNetNetwork:
         if self.main not in self.nn.selector:
             return None
         T = self.nn.tables[self.main]
-        views = T.views
-        if len(views) <= 1:
+        raw = self.nn.view_names(self.main)
+        if len(raw) <= 1:
             return None
-        roles = {role for view in views for assignment in view for role, _ in assignment}
-        names: list[str] = [None] * len(views)
-        for v, view in enumerate(views):
+        roles = {role for view in T.views for assignment in view for role, _ in assignment}
+        single_role = len(roles) == 1 and all(
+            slot < 9 for view in T.views for assignment in view for _, slot in assignment
+        )
+        names: list[str] = [None] * len(raw)
+        for v, label in enumerate(raw):
             column = int(T.view_index[v])
-            if len(roles) == 1:
+            if single_role:
                 names[column] = "q_" + "".join(
-                    str(slot + 1) for assignment in view for _, slot in assignment
+                    str(int(ch) + 1) for ch in label if ch.isdigit()
                 )
             else:
                 names[column] = f"q_{self.main}_{v}"
         return names
 
     def freeze_for_finetuning(self) -> dict[str, bool]:
-        """Freeze everything except the output layer; returns the previous state for ``unfreeze``."""
+        """Freeze everything except the output layers; returns the previous state for ``unfreeze``."""
+        head_ids = {id(p) for p in self.nn.head_parameters()}
         previous = {name: p.requires_grad for name, p in self.nn.named_parameters()}
-        for name, p in self.nn.named_parameters():
-            if not name.startswith(_CORENET_FINETUNE_PREFIX):
+        for p in self.nn.parameters():
+            if id(p) not in head_ids:
                 p.requires_grad = False
         return previous
 
