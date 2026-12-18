@@ -4780,6 +4780,7 @@ def _run_nautilus_copy_job(
     _push_nautilus_proxy(cfg, ns, [f"{ckpt}/proxy/x509_proxy", f"{ref}/proxy/x509_proxy"], ctx=ctx, host=host)
 
     import base64
+    import uuid
     b64_script = base64.b64encode(script.encode("utf-8")).decode("utf-8")
     if stdin_text is not None:
         b64_stdin = base64.b64encode(stdin_text.encode("utf-8")).decode("utf-8")
