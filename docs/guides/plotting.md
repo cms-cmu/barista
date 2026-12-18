@@ -44,6 +44,7 @@ Common flags from [`src/plotting/plots.py`](../../src/plotting/plots.py):
 
 - `-f, --format`: output format(s), comma-separated (default `pdf,png`)
 - `--only`: plot only specific histograms
+- `--max-plots N`: limit plotting to at most `N` priority physics variables (ignored if `--only` is set; enabled with `N=5` in workflow `test=true` runs)
 - `-s, --skip`: skip specific histograms
 - `--year`: restrict to a specific year
 - `--combine_input_files`: sum histograms across multiple input files instead of overlaying

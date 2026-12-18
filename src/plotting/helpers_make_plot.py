@@ -582,21 +582,26 @@ def _draw_ratio_panel(ratio_ax, plot_data: Dict, top_xlabel: str,
         label = ratio_data.get("label", ratio_name)
 
         if error_bar_type == "band":
-            if opts.uniform_bins:
-                for i, (yi, err) in enumerate(zip(ratio_data["ratio"], ratio_data["error"])):
-                    plt.fill_between([i - 0.5, i + 0.5], yi - err, yi + err,
-                                     hatch=ratio_data.get("hatch", "/"),
-                                     edgecolor=ratio_data.get("color", "black"),
-                                     facecolor=ratio_data.get("facecolor", "none"),
-                                     linewidth=0.0, zorder=1)
-            else:
-                bin_width = ratio_data["centers"][1] - ratio_data["centers"][0]
-                for xi, yi, err in zip(ratio_data["centers"], ratio_data["ratio"], ratio_data["error"]):
-                    plt.fill_between([xi - bin_width/2, xi + bin_width/2], yi - err, yi + err,
-                                     hatch=ratio_data.get("hatch", "/"),
-                                     edgecolor=ratio_data.get("color", "black"),
-                                     facecolor=ratio_data.get("facecolor", "none"),
-                                     linewidth=0.0, zorder=1)
+            r = np.asarray(ratio_data["ratio"], dtype=float)
+            e = np.asarray(ratio_data["error"], dtype=float)
+            if len(r) > 0:
+                if opts.uniform_bins:
+                    edges = np.arange(len(r) + 1, dtype=float) - 0.5
+                elif ratio_data.get("edges") is not None and len(ratio_data["edges"]) == len(r) + 1:
+                    edges = np.asarray(ratio_data["edges"], dtype=float)
+                else:
+                    c = np.asarray(ratio_data["centers"], dtype=float)
+                    bw = (c[1] - c[0]) if len(c) > 1 else 1.0
+                    edges = np.append(c - bw / 2.0, c[-1] + bw / 2.0)
+                y_lo = np.append(r - e, (r - e)[-1])
+                y_hi = np.append(r + e, (r + e)[-1])
+                ratio_ax.fill_between(
+                    edges, y_lo, y_hi, step="post",
+                    hatch=ratio_data.get("hatch", "/"),
+                    edgecolor=ratio_data.get("color", "black"),
+                    facecolor=ratio_data.get("facecolor", "none"),
+                    linewidth=0.0, zorder=1,
+                )
             legend_handles[label] = mpatches.Rectangle(
                 (0, 0), 1, 1,
                 hatch=ratio_data.get("hatch", "/"),
