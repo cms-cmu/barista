@@ -97,6 +97,7 @@ _CPU_RULE_PATTERNS = (
     "cutflow",
     "phaseb_validation",
     "select_ttbar",
+    "handoff",
     "a1_",
     "a2_",
     "a3_",
