@@ -47,6 +47,87 @@ DEFAULT_GPU_RULES = {
     "compute_svb_binning",
 }
 
+DEFAULT_COMBINE_RULES = {
+    "workspace",
+    "limits",
+    "plot_limits",
+    "significance",
+    "likelihood_scan_snapshot",
+    "likelihood_scan_chunk",
+    "likelihood_scan",
+    "impacts_initial_fit",
+    "impacts_do_fits",
+    "impacts_collect",
+    "gof_data",
+    "gof_toys_chunk",
+    "gof",
+    "fit_diagnostics_bonly",
+    "fit_diagnostics_sb",
+    "postfit",
+    "correlation_matrix",
+    "plot_s_over_b",
+    "pdf_to_png",
+    "split_impacts",
+    "make_combine_inputs",
+    "make_combine_inputs_mixeddata",
+}
+
+DEFAULT_CPU_RULES = {
+    "analysis_processor",
+    "merging_coffea_files",
+    "make_JCM",
+    "make_plots",
+    "cutflow_closure_table",
+    "check_cutflow",
+    "run_two_stage_closure",
+    "two_stage_closure",
+    "convert_hist_to_json",
+    "stat_summary",
+}
+
+_CPU_RULE_PATTERNS = (
+    "analysis_",
+    "skimmer",
+    "make_jcm",
+    "make_plots",
+    "merge_",
+    "merging_",
+    "merging_coffea",
+    "check_cutflow",
+    "cutflow",
+    "phaseb_validation",
+    "select_ttbar",
+    "handoff",
+    "a1_",
+    "a2_",
+    "a3_",
+    "b1_",
+    "f1_",
+    "f2_",
+    "two_stage_closure",
+    "closure",
+    "btag_",
+    "trig",
+    "classifier_inputs",
+)
+
+_HEAVY_CPU_PATTERNS = (
+    "analysis_processor",
+    "skimmer",
+    "processor",
+    "a1_hists",
+    "a2_split",
+    "a2_study",
+    "a2_psdata",
+    "a3_",
+    "b1_",
+    "f1_",
+    "classifier_inputs",
+    "btag_",
+    "decluster",
+    "make_mixed",
+)
+
 LOG_DIR = "k8s_logs"
 # Default extra GPU products used for training jobs on Nautilus
 DEFAULT_TRAIN_EXTRA_GPUS = [
@@ -137,9 +218,18 @@ def _matches_any(product: str, patterns: list[str]) -> bool:
     return False
 NAMESPACE = os.environ.get("NAUTILUS_NAMESPACE", "cms-cmu")
 STORAGE_CLAIM = os.environ.get("NAUTILUS_STORAGE_CLAIM", "cms-cmu-storage")
-IMAGE = os.environ.get(
-    "NAUTILUS_IMAGE", "gitlab-registry.nrp-nautilus.io/cms-cmu/barista:classifier_latest"
+CLASSIFIER_IMAGE = os.environ.get(
+    "NAUTILUS_CLASSIFIER_IMAGE",
+    os.environ.get("NAUTILUS_IMAGE", "gitlab-registry.nrp-nautilus.io/cms-cmu/barista:classifier_latest"),
 )
+ANALYSIS_IMAGE = os.environ.get(
+    "NAUTILUS_ANALYSIS_IMAGE", "gitlab-registry.nrp-nautilus.io/cms-cmu/barista:latest"
+)
+COMBINE_IMAGE = os.environ.get(
+    "NAUTILUS_COMBINE_IMAGE",
+    "gitlab-registry.cern.ch/cms-analysis/general/combine-container:CMSSW_14_1_0_pre4-combine_v10.6.0-harvester_v3.1.0",
+)
+IMAGE = CLASSIFIER_IMAGE
 WORKDIR = os.environ.get(
     "NAUTILUS_WORKDIR", os.getcwd()
 )
@@ -181,11 +271,54 @@ def n_gpus(resources):
     return 0
 
 
+def _matches_cpu_rule(rule: str) -> bool:
+    rl = (rule or "").lower()
+    if rule in DEFAULT_CPU_RULES or rule in DEFAULT_COMBINE_RULES:
+        return True
+    return any(pat in rl for pat in _CPU_RULE_PATTERNS)
+
+
+def _is_heavy_cpu_rule(rule: str) -> bool:
+    rl = (rule or "").lower()
+    return any(pat in rl for pat in _HEAVY_CPU_PATTERNS)
+
+
+def select_pod_role(rule: str, resources=None, config=None, container_img: str = "") -> str:
+    """Return 'classifier', 'combine', or 'analysis' for a Snakemake rule."""
+    resources = resources or {}
+    config = config or {}
+    explicit = str(resources.get("pod_role", "")).strip().lower()
+    if explicit in ("classifier", "combine", "analysis"):
+        return explicit
+    if n_gpus(resources) > 0 or rule in DEFAULT_GPU_RULES:
+        return "classifier"
+    if (
+        rule in DEFAULT_COMBINE_RULES
+        or "combine-container" in str(resources.get("container", ""))
+        or "combine-container" in str(container_img or "")
+    ):
+        return "combine"
+    return "analysis"
+
+
+def select_pod_image(role: str) -> str:
+    """Return the container image URI for a given pod role."""
+    if role == "classifier":
+        return CLASSIFIER_IMAGE
+    if role == "combine":
+        return COMBINE_IMAGE
+    return ANALYSIS_IMAGE
+
+
 def should_submit(rule, resources, config):
     """Determine whether to dispatch to Nautilus or run locally."""
     if str(config.get("nautilus_all", "")).lower() in ("true", "1", "yes"):
         return True
+    if str(os.environ.get("NAUTILUS_ALL", "")).lower() in ("true", "1", "yes"):
+        return True
     if n_gpus(resources) > 0:
+        return True
+    if _matches_cpu_rule(rule):
         return True
     rules = set(DEFAULT_GPU_RULES)
     extra = config.get("nautilus_rules") or os.environ.get("NAUTILUS_RULES", "")
@@ -195,10 +328,12 @@ def should_submit(rule, resources, config):
     return rule in rules
 
 
-def build_k8s_job_yaml(job_name, jobscript_content, gpus=1, cpus=4, mem_gb=24, labels=None, rule="", config=None, resources=None):
+def build_k8s_job_yaml(job_name, jobscript_content, gpus=1, cpus=4, mem_gb=24, labels=None, rule="", config=None, resources=None, role=None, container_img=""):
     """Generate the Kubernetes Job manifest."""
     config = config or {}
     resources = resources or {}
+    role = role or select_pod_role(rule, resources=resources, config=config, container_img=container_img)
+    pod_image = select_pod_image(role)
     import base64
     b64_script = base64.b64encode(jobscript_content.encode("utf-8")).decode("utf-8")
 
@@ -236,6 +371,18 @@ def build_k8s_job_yaml(job_name, jobscript_content, gpus=1, cpus=4, mem_gb=24, l
         else:
             # Default to 48 Gi to prevent full-dataset friend tree OOM
             req_mem = f"{max(int(mem_gb), 48)}Gi"
+        lim_mem = req_mem
+    elif gpus == 0 and role == "analysis" and _is_heavy_cpu_rule(rule):
+        default_cpu = int(os.environ.get("NAUTILUS_CPU_WORKERS", config.get("nautilus_cpu_workers", 16)))
+        default_mem_gb = int(os.environ.get("NAUTILUS_CPU_MEM_GB", config.get("nautilus_cpu_mem_gb", 48)))
+        req_cpu = max(int(cpus), default_cpu)
+        lim_cpu = req_cpu
+        req_mem = f"{max(int(mem_gb), default_mem_gb)}Gi"
+        lim_mem = req_mem
+    elif gpus == 0:
+        req_cpu = max(int(cpus), 4) if int(cpus) <= 1 and role in ("analysis", "combine") else max(int(cpus), 1)
+        lim_cpu = req_cpu
+        req_mem = f"{max(int(mem_gb), 16)}Gi"
         lim_mem = req_mem
     else:
         req_cpu = max(int(cpus), 1)
@@ -348,6 +495,7 @@ def build_k8s_job_yaml(job_name, jobscript_content, gpus=1, cpus=4, mem_gb=24, l
                 - dtn-gpu2.kreonet.net
                 - dtn-gpu1.kreonet.net
                 - ry-gpu-15.sdsc.optiputer.net
+                - ry-gpu-08.sdsc.optiputer.net
                 - k8s-chase-ci-01.calit2.optiputer.net
                 - k8s-chase-ci-02.calit2.optiputer.net
                 - k8s-chase-ci-04.calit2.optiputer.net
@@ -378,12 +526,56 @@ def build_k8s_job_yaml(job_name, jobscript_content, gpus=1, cpus=4, mem_gb=24, l
         cvmfs_mount_block = """
         - mountPath: /cvmfs
           name: cvmfs-storage
-          readOnly: true"""
+          readOnly: true
+          mountPropagation: HostToContainer"""
         cvmfs_vol_block = f"""
       - name: cvmfs-storage
         persistentVolumeClaim:
           claimName: {CVMFS_CLAIM}
           readOnly: true"""
+
+    tolerations_block = ""
+    if gpus > 0:
+        tolerations_block = """      tolerations:
+      - effect: PreferNoSchedule
+        key: nvidia.com/gpu
+        operator: Exists
+      - effect: NoSchedule
+        key: nvidia.com/gpu
+        operator: Exists
+"""
+
+    if role == "combine":
+        role_bootstrap = f"""            export HOME=/tmp
+            export XDG_CACHE_HOME=/tmp/.cache
+            mkdir -p /tmp/.cache
+            PY_BIN="/workspace/users/algomez/barista/.pixi/envs/default/bin/python"
+            if [ ! -x "$PY_BIN" ]; then
+                PY_BIN="$(command -v python3 2>/dev/null || true)"
+            fi
+            if [ -r "{WORKDIR}/software/combine/apptainer_env.sh" ]; then
+                source "{WORKDIR}/software/combine/apptainer_env.sh" 2>/dev/null || true
+            elif [ -r /srv/apptainer_env.sh ]; then
+                source /srv/apptainer_env.sh 2>/dev/null || true
+            fi"""
+    else:
+        role_bootstrap = f"""            export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+            export NAUTILUS_WORKERS={req_cpu}
+            PY_BIN=""
+            for cand in /opt/conda/envs/hep/bin/python /opt/conda/bin/python "$(command -v python3 2>/dev/null || true)"; do
+                if [ -n "$cand" ] && [ -x "$cand" ]; then
+                    PY_BIN="$cand"
+                    break
+                fi
+            done
+            if [ -n "$PY_BIN" ] && ! "$PY_BIN" -c "import snakemake" >/dev/null 2>&1; then
+                "$PY_BIN" -m pip install --no-cache-dir --quiet snakemake==9.27.0 2>/dev/null || true
+            fi
+            if [ -n "$PY_BIN" ]; then
+                mkdir -p /opt/conda/envs/snakemake/bin 2>/dev/null || true
+                ln -sf "$PY_BIN" /opt/conda/envs/snakemake/bin/python3.14 2>/dev/null || true
+                ln -sf "$PY_BIN" /opt/conda/envs/snakemake/bin/python3 2>/dev/null || true
+            fi"""
 
     manifest = f"""apiVersion: batch/v1
 kind: Job
@@ -395,16 +587,9 @@ spec:
   template:{template_labels_section}
     spec:
       restartPolicy: Never
-      tolerations:
-      - effect: PreferNoSchedule
-        key: nvidia.com/gpu
-        operator: Exists
-      - effect: NoSchedule
-        key: nvidia.com/gpu
-        operator: Exists
-{affinity_block}      containers:
+{tolerations_block}{affinity_block}      containers:
       - name: worker
-        image: {IMAGE}
+        image: {pod_image}
         imagePullPolicy: IfNotPresent
         workingDir: {WORKDIR}
         command: ["bash", "-c"]
@@ -418,13 +603,15 @@ spec:
             if [ -d /usr/local/nvidia/lib64 ]; then
                 export LD_LIBRARY_PATH="/usr/local/nvidia/lib64:${{LD_LIBRARY_PATH:-}}"
             fi
-            export PYTHONPATH=/workspace/shared/lib/python3.11/site-packages:{WORKDIR}:$PYTHONPATH
-            chown "$(id -u):$(id -g)" {WORKDIR}/proxy/x509_proxy 2>/dev/null || true
-            chmod 600 {WORKDIR}/proxy/x509_proxy 2>/dev/null || true
-            if [ -s "{WORKDIR}/proxy/x509_proxy" ]; then
+            if [ "{role}" = "combine" ]; then
+                export PYTHONPATH={WORKDIR}:${{PYTHONPATH:-}}
+            else
+                export PYTHONPATH=/workspace/shared/lib/python3.11/site-packages:{WORKDIR}:${{PYTHONPATH:-}}
+            fi
+            if [ -r "{WORKDIR}/proxy/x509_proxy" ] && [ -s "{WORKDIR}/proxy/x509_proxy" ]; then
                 install -m 600 "{WORKDIR}/proxy/x509_proxy" /tmp/x509_proxy
                 export X509_USER_PROXY=/tmp/x509_proxy
-            else
+            elif [ -s "{WORKDIR}/proxy/x509_proxy" ]; then
                 export X509_USER_PROXY={WORKDIR}/proxy/x509_proxy
             fi
             if [ -d /cvmfs/cms.cern.ch/grid/etc/grid-security/certificates ]; then
@@ -440,15 +627,15 @@ spec:
                 mkdir -p /etc/grid-security && ln -sfn "$X509_CERT_DIR" /etc/grid-security/certificates 2>/dev/null || true
             fi
             export CLASSIFIER_CONFIG_PATHS=coffea4bees
-            export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
             cd {WORKDIR}
-            if ! /opt/conda/envs/hep/bin/python -c "import snakemake" >/dev/null 2>&1; then
-                /opt/conda/envs/hep/bin/pip install --no-cache-dir --quiet snakemake==9.27.0
-            fi
-            mkdir -p /opt/conda/envs/snakemake/bin
-            ln -sf /opt/conda/envs/hep/bin/python /opt/conda/envs/snakemake/bin/python3.14
-            ln -sf /opt/conda/envs/hep/bin/python /opt/conda/envs/snakemake/bin/python3
+{role_bootstrap}
             echo "{b64_script}" | base64 -d > /tmp/jobscript.sh
+            if [ -n "$PY_BIN" ]; then
+                sed -i "s|/opt/conda/envs/snakemake/bin/python[0-9.]*|$PY_BIN|g" /tmp/jobscript.sh 2>/dev/null || true
+            fi
+            if [ "{role}" = "combine" ]; then
+                sed -i "s|/root/.cache|/tmp/.cache|g" /tmp/jobscript.sh 2>/dev/null || true
+            fi
             exec bash /tmp/jobscript.sh
         resources:
           limits:
@@ -528,9 +715,35 @@ def main():
     labels["rule"] = clean_rule
     labels["app"] = "roast-worker"
 
+    container_img = props.get("container_img", "") or ""
+    role = select_pod_role(rule, resources=resources, config=config, container_img=container_img)
+    labels["role"] = role
+
+    if role == "combine":
+        # combine-container runs as non-root (uid 1000); ensure orchestrator-created
+        # output/log directories and existing files are writable by the worker pod.
+        chmod_targets = set()
+        for p in list(props.get("output", []) or []) + list(props.get("log", []) or []):
+            p_str = str(p).strip()
+            if not p_str:
+                continue
+            d = os.path.dirname(p_str)
+            if d:
+                os.makedirs(d, exist_ok=True)
+                chmod_targets.add(d)
+                parent = os.path.dirname(d)
+                if parent and parent not in (".", "/", "output"):
+                    chmod_targets.add(parent)
+            if os.path.exists(p_str):
+                chmod_targets.add(p_str)
+        for target in sorted(chmod_targets):
+            subprocess.run(["chmod", "-R", "a+rwX", target], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if os.path.exists(".snakemake"):
+            subprocess.run(["chmod", "-R", "a+rwX", ".snakemake"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
     manifest_yaml = build_k8s_job_yaml(
-        job_name, jobscript_content, gpus=gpus, cpus=cpus, mem_gb=mem_gb, labels=labels, rule=clean_rule,
-        config=config, resources=resources,
+        job_name, jobscript_content, gpus=gpus, cpus=cpus, mem_gb=mem_gb, labels=labels, rule=rule,
+        config=config, resources=resources, role=role, container_img=container_img,
     )
     manifest_path = os.path.join(LOG_DIR, f"{job_name}.yaml")
 
