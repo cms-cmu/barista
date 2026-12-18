@@ -738,6 +738,8 @@ def main():
                 chmod_targets.add(p_str)
         for target in sorted(chmod_targets):
             subprocess.run(["chmod", "-R", "a+rwX", target], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if os.path.exists(".snakemake"):
+            subprocess.run(["chmod", "-R", "a+rwX", ".snakemake"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     manifest_yaml = build_k8s_job_yaml(
         job_name, jobscript_content, gpus=gpus, cpus=cpus, mem_gb=mem_gb, labels=labels, rule=rule,

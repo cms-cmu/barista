@@ -1,5 +1,23 @@
 #!/usr/bin/env bash
 
+# Inside a Kubernetes pod (e.g. NRP Nautilus), the pod is already running the
+# target container image; bypass nested Apptainer and execute directly.
+if [ -n "${KUBERNETES_SERVICE_HOST:-}" ]; then
+    case "${1:-}" in
+        combine|classifier|dev|brilcalc|coffea0_7|snakemake|pixi)
+            shift
+            ;;
+    esac
+    if [ "$#" -gt 0 ]; then
+        if [ "$#" -eq 1 ]; then
+            exec bash -c "$1"
+        else
+            exec "$@"
+        fi
+    fi
+    exit 0
+fi
+
 # --- Configuration ---
 # Image Definitions
 COFFEA_IMAGE="${COFFEA_IMAGE:-docker://gitlab-registry.cern.ch/cms-cmu/barista:latest}"
