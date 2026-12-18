@@ -495,6 +495,7 @@ def build_k8s_job_yaml(job_name, jobscript_content, gpus=1, cpus=4, mem_gb=24, l
                 - dtn-gpu2.kreonet.net
                 - dtn-gpu1.kreonet.net
                 - ry-gpu-15.sdsc.optiputer.net
+                - ry-gpu-08.sdsc.optiputer.net
                 - k8s-chase-ci-01.calit2.optiputer.net
                 - k8s-chase-ci-02.calit2.optiputer.net
                 - k8s-chase-ci-04.calit2.optiputer.net
