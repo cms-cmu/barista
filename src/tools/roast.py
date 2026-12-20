@@ -2447,6 +2447,34 @@ def _nautilus_bootstrap_block(r: dict, ckpt: str, ref: str) -> str:
             f"{indent}fi",
         ])
 
+    lines.extend([
+        f"{indent}if [ -f {shlex.quote(ckpt)}/software/corenet_ref.txt ]; then",
+        f"{indent}    _cn_ref=$(tr -d '[:space:]' < {shlex.quote(ckpt)}/software/corenet_ref.txt)",
+        f"{indent}    if [ -n \"$_cn_ref\" ] && [ ! -d {shlex.quote(ckpt)}/.corenet/\"$_cn_ref\"/src/corenet ]; then",
+        f"{indent}        if [ -d {shlex.quote(ref)}/.corenet/\"$_cn_ref\"/src/corenet ]; then",
+        f"{indent}            echo \"[bootstrap] copying CoReNet $_cn_ref from reference checkout\"",
+        f"{indent}            mkdir -p {shlex.quote(ckpt)}/.corenet && cp -a {shlex.quote(ref)}/.corenet/\"$_cn_ref\" {shlex.quote(ckpt)}/.corenet/\"$_cn_ref\"",
+        f"{indent}        else",
+        f"{indent}            echo \"[bootstrap] fetching CoReNet $_cn_ref from GitHub\"",
+        f"{indent}            _cn_tmp={shlex.quote(ckpt)}/.corenet/\"$_cn_ref\".tmp.$$",
+        f"{indent}            mkdir -p \"$_cn_tmp\"",
+        f"{indent}            python3 -c 'import io, sys, tarfile, urllib.request; "
+        f"data = urllib.request.urlopen(sys.argv[1], timeout=120).read(); "
+        f"tf = tarfile.open(fileobj=io.BytesIO(data), mode=\"r:gz\"); "
+        f"members = []; "
+        f"["
+        f"(setattr(m, \"name\", m.name.split(\"/\", 1)[1]), members.append(m)) "
+        f"for m in tf.getmembers() "
+        f"if \"/\" in m.name and m.name.split(\"/\", 1)[1]"
+        f"]; "
+        f"tf.extractall(sys.argv[2], members=members)' \"https://github.com/cms-cmu/CoReNet/archive/${{_cn_ref}}.tar.gz\" \"$_cn_tmp\" "
+        f"&& mv -f \"$_cn_tmp\" {shlex.quote(ckpt)}/.corenet/\"$_cn_ref\" "
+        f"|| rm -rf \"$_cn_tmp\"",
+        f"{indent}        fi",
+        f"{indent}    fi",
+        f"{indent}fi",
+    ])
+
     lines.append(
         f"{indent}python3 -c 'import base64, io, sys, tarfile; "
         f"tarfile.open(fileobj=io.BytesIO(base64.b64decode(sys.argv[1])), mode=\"r:gz\").extractall(sys.argv[2])' "
