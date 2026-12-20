@@ -2582,7 +2582,7 @@ def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args
 {affinity_yaml}              containers:
               - name: orchestrator
                 image: {orch_image}
-                imagePullPolicy: IfNotPresent
+                imagePullPolicy: Always
                 env:
                 - name: GITLAB_TOKEN
                   valueFrom:
@@ -2613,6 +2613,14 @@ def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args
                   export ROAST_ID="{r['id']}"
                   export ROAST_STEP="{name}"
                   cd {ckpt}
+                  if [ -d "$PWD/CoReNet/src/corenet" ]; then
+                      export PYTHONPATH="$PWD/CoReNet/src:${{PYTHONPATH:-}}"
+                  elif [ -f "$PWD/software/corenet_ref.txt" ]; then
+                      _cn_ref=$(tr -d '[:space:]' < "$PWD/software/corenet_ref.txt")
+                      if [ -n "$_cn_ref" ] && [ -d "$PWD/.corenet/${{_cn_ref}}/src/corenet" ]; then
+                          export PYTHONPATH="$PWD/.corenet/${{_cn_ref}}/src:${{PYTHONPATH:-}}"
+                      fi
+                  fi
                   mkdir -p logs
                   LOG=logs/{name}.log
                   EXIT=logs/{name}.exit
