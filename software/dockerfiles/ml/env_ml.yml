@@ -38,3 +38,4 @@ dependencies:
   - tini=0.19.0
   - pip:
       - pyvis==0.3.2
+      - tblib

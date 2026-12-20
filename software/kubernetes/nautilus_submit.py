@@ -382,7 +382,7 @@ def build_k8s_job_yaml(job_name, jobscript_content, gpus=1, cpus=4, mem_gb=24, l
     elif gpus == 0:
         req_cpu = max(int(cpus), 4) if int(cpus) <= 1 and role in ("analysis", "combine") else max(int(cpus), 1)
         lim_cpu = req_cpu
-        req_mem = f"{max(int(mem_gb), 16)}Gi"
+        req_mem = f"{max(int(mem_gb), 4)}Gi"
         lim_mem = req_mem
     else:
         req_cpu = max(int(cpus), 1)
@@ -534,9 +534,7 @@ def build_k8s_job_yaml(job_name, jobscript_content, gpus=1, cpus=4, mem_gb=24, l
           claimName: {CVMFS_CLAIM}
           readOnly: true"""
 
-    tolerations_block = ""
-    if gpus > 0:
-        tolerations_block = """      tolerations:
+    tolerations_block = """      tolerations:
       - effect: PreferNoSchedule
         key: nvidia.com/gpu
         operator: Exists
@@ -590,7 +588,7 @@ spec:
 {tolerations_block}{affinity_block}      containers:
       - name: worker
         image: {pod_image}
-        imagePullPolicy: IfNotPresent
+        imagePullPolicy: Always
         workingDir: {WORKDIR}
         command: ["bash", "-c"]
         args:
@@ -607,6 +605,14 @@ spec:
                 export PYTHONPATH={WORKDIR}:${{PYTHONPATH:-}}
             else
                 export PYTHONPATH=/workspace/shared/lib/python3.11/site-packages:{WORKDIR}:${{PYTHONPATH:-}}
+            fi
+            if [ -d "{WORKDIR}/CoReNet/src/corenet" ]; then
+                export PYTHONPATH="{WORKDIR}/CoReNet/src:${{PYTHONPATH}}"
+            elif [ -f "{WORKDIR}/software/corenet_ref.txt" ]; then
+                _cn_ref=$(tr -d '[:space:]' < "{WORKDIR}/software/corenet_ref.txt")
+                if [ -n "$_cn_ref" ] && [ -d "{WORKDIR}/.corenet/${{_cn_ref}}/src/corenet" ]; then
+                    export PYTHONPATH="{WORKDIR}/.corenet/${{_cn_ref}}/src:${{PYTHONPATH}}"
+                fi
             fi
             if [ -r "{WORKDIR}/proxy/x509_proxy" ] && [ -s "{WORKDIR}/proxy/x509_proxy" ]; then
                 install -m 600 "{WORKDIR}/proxy/x509_proxy" /tmp/x509_proxy

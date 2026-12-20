@@ -106,7 +106,7 @@ class KFold(Splitter):
 
     @classmethod
     def _get_offset(cls, batch: BatchType) -> npt.NDArray:
-        return batch[cfg.KFold.offset].numpy().view(cfg.KFold.offset_dtype)
+        return batch[cfg.KFold.offset].detach().cpu().numpy().view(cfg.KFold.offset_dtype)
 
 
 class RandomSubSample(KFold):
