@@ -66,6 +66,8 @@ OUTPUT_DIR              = _r(config.get("output_dir", f"output/{LABEL}")).rstrip
 PLOT_INPUTS             = bool(config.get("plot_inputs", False))
 PLOT_WEIGHTS            = bool(config.get("plot_weights", False))
 EVALUATE                = bool(config.get("evaluate", True))
+EVAL_ONLY               = bool(config.get("eval_only", False))
+_EVAL_TRAIN_INPUT       = [] if EVAL_ONLY else ["{model_dir}/train.done"]
 
 MODEL          = _r(config.get("model", f"{EOS_BASE}/classifier/{LABEL}"))
 TRAIN_TEMPLATE = _r(config.get("train_template", f"model: {MODEL}"))
@@ -196,6 +198,8 @@ def _get_friend_path(wildcards):
 # ── Target Rules ─────────────────────────────────────────────────────────────
 
 def _all_targets():
+    if EVAL_ONLY:
+        return [f"{OUTPUT_DIR}/evaluate.done"]
     targets = [
         f"{OUTPUT_DIR}/train.done",
         f"{OUTPUT_DIR}/yields.html",
@@ -411,7 +415,7 @@ if not EVAL_SPLITS:
     rule evaluate:
         retries: 0 if config.get("test", False) else config.get("retries", 3)
         input:
-            train_flag = "{model_dir}/train.done",
+            _EVAL_TRAIN_INPUT,
             eval_wf    = _get_eval_wf,
             common     = _get_common,
         output:
@@ -467,7 +471,7 @@ else:
     rule evaluate_split:
         retries: 0 if config.get("test", False) else config.get("retries", 3)
         input:
-            train_flag = "{model_dir}/train.done",
+            _EVAL_TRAIN_INPUT,
             eval_wf    = "{model_dir}/wfs/evaluate.split_{split}.yml",
             common     = _get_common,
         output:
