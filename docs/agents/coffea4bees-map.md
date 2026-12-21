@@ -9,7 +9,7 @@ Maintained by the analysis team. Agents: follow this, and do not edit it unless 
 | Directory | Purpose |
 |---|---|
 | `analysis/` | Coffea processors, physics helpers, cutflow/hist tools, processor metadata, and count tests |
-| `classifier/` | HCR/FeynNet ML training, evaluation, and config (`config/dataset/`, `config/model/`, `config/setting/`, `config/workflows/`) |
+| `classifier/` | CoReNet/FeynNet ML training, evaluation, and config (`config/corenet/`, `config/dataset/`, `config/model/`, `config/setting/`, `config/workflows/`) |
 | `hemisphere_mixing/` | Hemisphere library diagnostics, NaN checks, and classifier-input merging for mixed data |
 | `jet_clustering/` | Jet declustering/reclustering PDFs, splitting libraries, and synthetic data generation |
 | `metadata/` | Dataset registries (`datasets/`, `datasets_ci/`), friend-tree JSON/YAML (`friends/`), and weights (`weights/` for JCM, b-tag SF calibration, PyTorch models) |
