@@ -15,6 +15,8 @@ CONDOR_ELIGIBLE_RULES = {
     "gof_toys_chunk",
     "fit_diagnostics_bonly",
     "fit_diagnostics_sb",
+    "likelihood_scan_snapshot",
+    "likelihood_scan_chunk",
 }
 
 
