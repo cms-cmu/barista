@@ -136,7 +136,46 @@ _CORENET_ARCH_FIELDS = frozenset(("network", "inputs", "architecture", "resolved
 _CORENET_ARCH_KEYS = ("n_features", "attention", "use_attention_gate", "use_kv_proj")
 
 
-def resolve_corenet_spec(arch: HCRArch, labels: Iterable[str], event: Iterable[str]):
+def _sync_role_features(
+    objects: dict,
+    inputs: dict[str, str],
+    batch_key: str,
+    features: Iterable[str] | None,
+    *,
+    prefix: str = "",
+    drop_trailing_flag: bool = False,
+):
+    """Propagate extra per-jet features from InputBranch into the CoReNet collection spec."""
+    if not features:
+        return
+    feat_list = [
+        f.removeprefix(prefix) if prefix and isinstance(f, str) else f
+        for f in features
+    ]
+    if drop_trailing_flag and len(feat_list) > 4:
+        feat_list = feat_list[:-1]
+    if len(feat_list) <= 4:
+        return
+    for role, key in inputs.items():
+        if key != batch_key:
+            continue
+        role_decl = objects.get(role)
+        if not isinstance(role_decl, str):
+            continue
+        coll_name = role_decl.split()[0]
+        coll = objects.get(coll_name)
+        if isinstance(coll, dict) and len(feat_list) > len(coll.get("features") or ()):
+            coll["features"] = list(feat_list)
+
+
+def resolve_corenet_spec(
+    arch: HCRArch,
+    labels: Iterable[str],
+    event: Iterable[str],
+    *,
+    canjet_features: Iterable[str] | None = None,
+    notcanjet_features: Iterable[str] | None = None,
+):
     """The CoReNet event description of ``arch`` completed by barista. Returns
     ``(corenet NetworkSpec, completed mapping)``.
 
@@ -169,6 +208,17 @@ def resolve_corenet_spec(arch: HCRArch, labels: Iterable[str], event: Iterable[s
     if not inputs:
         raise ValueError("CoReNet: 'inputs' (role -> batch key) is empty")
     objects = spec.get("objects") or {}
+    _sync_role_features(
+        objects, inputs, Input.CanJet, canjet_features, prefix="CanJet_"
+    )
+    _sync_role_features(
+        objects,
+        inputs,
+        Input.NotCanJet,
+        notcanjet_features,
+        prefix="NotCanJet_",
+        drop_trailing_flag=True,
+    )
     roles = [name for name, body in objects.items() if isinstance(body, str)]
     first_input = next(iter(inputs))
     if not roles or roles[0] != first_input:
@@ -684,7 +734,11 @@ class HCRTraining(MultiStageTraining):
         corenet_spec = None
         if self._arch.network is not None:
             corenet_spec, self._arch.resolved = resolve_corenet_spec(
-                self._arch, MultiClass.trainable_labels, InputBranch.feature_ancillary
+                self._arch,
+                MultiClass.trainable_labels,
+                InputBranch.feature_ancillary,
+                canjet_features=InputBranch.feature_CanJet,
+                notcanjet_features=InputBranch.feature_NotCanJet,
             )
         self._HCR = HCRModel(
             device=self.device,
