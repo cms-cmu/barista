@@ -87,7 +87,7 @@ def get_grid_split_points(wildcards, config):
     Get the (firstPoint, lastPoint) tuple for a given split chunk.
     """
     points = int(config.get("likelihood_scan_points", 50))
-    split_size = int(config.get("likelihood_scan_split_size", 10))
+    split_size = int(config.get("likelihood_scan_split_size", points))
     split_idx = int(wildcards.split_index)
     first = split_idx * split_size
     last = min(first + split_size - 1, points - 1)
@@ -266,7 +266,7 @@ def get_likelihood_scan_chunks(wildcards, config):
     When full systematics are present, returns chunks for all decomposition components.
     """
     points = int(config.get("likelihood_scan_points", 50))
-    split_size = int(config.get("likelihood_scan_split_size", 10))
+    split_size = int(config.get("likelihood_scan_split_size", points))
     num_splits = (points + split_size - 1) // split_size
     fit_types = get_likelihood_scan_fit_types(wildcards, config)
     
