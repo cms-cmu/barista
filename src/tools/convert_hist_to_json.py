@@ -186,6 +186,7 @@ if __name__ == '__main__':
     try:
         with os.fdopen(tmp_fd, 'w') as f:
             json.dump(json_dict, f)
+        os.chmod(tmp_path, 0o644)
         os.replace(tmp_path, args.output)
     except:
         os.unlink(tmp_path)
