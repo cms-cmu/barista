@@ -192,11 +192,19 @@ FALLBACK_DASHBOARDS: list[dict[str, Any]] = [
     },
     {
         "match": "summary.html",
-        "path_contains": "bkg_syst_F_3_stats",
+        "path_contains": "svb_f3_cmp",
         "path_excludes": "rebin",
-        "tag": "Stage F.3",
-        "title": "Standard Stats Summary",
-        "desc": "Master multi-rebin statistical inference on standard dataset",
+        "tag": "Stage F.3 (SvB)",
+        "title": "Standard Stats Summary (SvB)",
+        "desc": "Master multi-rebin statistical inference using SvB (non-MA)",
+    },
+    {
+        "match": "summary.html",
+        "path_contains": "bkg_syst_F_3_stats",
+        "path_excludes": ["rebin", "svb_f3_cmp"],
+        "tag": "Stage F.3 (SvB_MA)",
+        "title": "Standard Stats Summary (SvB_MA)",
+        "desc": "Master multi-rebin statistical inference using SvB_MA",
     },
     {
         "match": "summary.html",
