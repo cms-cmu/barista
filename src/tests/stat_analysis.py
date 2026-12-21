@@ -67,22 +67,21 @@ class TestStatAnalysisHelpers(unittest.TestCase):
         self.assertEqual(get_grid_split_points(wildcards, config), (40, 49))
 
     def test_get_likelihood_scan_chunks(self):
+        wildcards = SimpleNamespace(path="output/scan", signallabel="ggHH")
+
+        # Default when datacard does not exist yet at DAG-build time (groups == {}):
+        # schedules decomposed fit types for non-stat-only channels.
         config = {
             "likelihood_scan_points": "25",
             "likelihood_scan_split_size": "10"
         }
-        wildcards = SimpleNamespace(path="output/scan", signallabel="ggHH")
         chunks = get_likelihood_scan_chunks(wildcards, config)
-        self.assertEqual(chunks, [
-            "output/scan/likelihood_scan/datacard_likelihood_scan_snapshot_obs__ggHH.root",
-            "output/scan/likelihood_scan/datacard_likelihood_scan_chunk_obs_0__ggHH.root",
-            "output/scan/likelihood_scan/datacard_likelihood_scan_chunk_obs_1__ggHH.root",
-            "output/scan/likelihood_scan/datacard_likelihood_scan_chunk_obs_2__ggHH.root",
-            "output/scan/likelihood_scan/datacard_likelihood_scan_snapshot_exp__ggHH.root",
-            "output/scan/likelihood_scan/datacard_likelihood_scan_chunk_exp_0__ggHH.root",
-            "output/scan/likelihood_scan/datacard_likelihood_scan_chunk_exp_1__ggHH.root",
-            "output/scan/likelihood_scan/datacard_likelihood_scan_chunk_exp_2__ggHH.root",
-        ])
+        expected_decomposed = []
+        for fit_type in ["obs", "obs_bkg", "obs_sig", "obs_stat", "exp", "exp_bkg", "exp_sig", "exp_stat"]:
+            expected_decomposed.append(f"output/scan/likelihood_scan/datacard_likelihood_scan_snapshot_{fit_type}__ggHH.root")
+            for i in range(3):
+                expected_decomposed.append(f"output/scan/likelihood_scan/datacard_likelihood_scan_chunk_{fit_type}_{i}__ggHH.root")
+        self.assertEqual(chunks, expected_decomposed)
 
         # Test blinded mode
         config_blinded = {
@@ -91,7 +90,25 @@ class TestStatAnalysisHelpers(unittest.TestCase):
             "combine_flags": "--blind"
         }
         chunks_blinded = get_likelihood_scan_chunks(wildcards, config_blinded)
-        self.assertEqual(chunks_blinded, [
+        expected_blinded = []
+        for fit_type in ["exp", "exp_bkg", "exp_sig", "exp_stat"]:
+            expected_blinded.append(f"output/scan/likelihood_scan/datacard_likelihood_scan_snapshot_{fit_type}__ggHH.root")
+            for i in range(3):
+                expected_blinded.append(f"output/scan/likelihood_scan/datacard_likelihood_scan_chunk_{fit_type}_{i}__ggHH.root")
+        self.assertEqual(chunks_blinded, expected_blinded)
+
+        # Test opt-out via decompose_likelihood_scan: False
+        config_no_decomp = {
+            "likelihood_scan_points": "25",
+            "likelihood_scan_split_size": "10",
+            "decompose_likelihood_scan": False,
+        }
+        chunks_no_decomp = get_likelihood_scan_chunks(wildcards, config_no_decomp)
+        self.assertEqual(chunks_no_decomp, [
+            "output/scan/likelihood_scan/datacard_likelihood_scan_snapshot_obs__ggHH.root",
+            "output/scan/likelihood_scan/datacard_likelihood_scan_chunk_obs_0__ggHH.root",
+            "output/scan/likelihood_scan/datacard_likelihood_scan_chunk_obs_1__ggHH.root",
+            "output/scan/likelihood_scan/datacard_likelihood_scan_chunk_obs_2__ggHH.root",
             "output/scan/likelihood_scan/datacard_likelihood_scan_snapshot_exp__ggHH.root",
             "output/scan/likelihood_scan/datacard_likelihood_scan_chunk_exp_0__ggHH.root",
             "output/scan/likelihood_scan/datacard_likelihood_scan_chunk_exp_1__ggHH.root",
@@ -145,8 +162,8 @@ class TestSubmitWrapper(unittest.TestCase):
         self.assertNotIn("gof_data", submit_wrapper.CONDOR_ELIGIBLE_RULES)
         self.assertNotIn("impacts_initial_fit", submit_wrapper.CONDOR_ELIGIBLE_RULES)
         self.assertNotIn("likelihood_scan", submit_wrapper.CONDOR_ELIGIBLE_RULES)
-        self.assertNotIn("likelihood_scan_snapshot", submit_wrapper.CONDOR_ELIGIBLE_RULES)
-        self.assertNotIn("likelihood_scan_chunk", submit_wrapper.CONDOR_ELIGIBLE_RULES)
+        self.assertIn("likelihood_scan_snapshot", submit_wrapper.CONDOR_ELIGIBLE_RULES)
+        self.assertIn("likelihood_scan_chunk", submit_wrapper.CONDOR_ELIGIBLE_RULES)
 
 
 if __name__ == "__main__":
