@@ -203,8 +203,15 @@ def get_likelihood_scan_fit_types(wildcards, config=None):
     groups = get_channel_groups(wildcards, config)
     has_bkg_systs = ("background" in groups) or ("multijet" in groups)
 
-    # Decomposed likelihood scan is performed when both signal and background systematics are present (e.g. full_syst workflow)
-    if has_sig_systs and (has_bkg_systs or not is_stat_only):
+    # Decomposed likelihood scan is performed when both signal and background systematics are present
+    # (e.g. bkg_syst / full_syst). When the datacard does not exist yet at DAG-build time (groups == {}),
+    # default to the decomposed fit types for non-stat-only channels (unless decompose_likelihood_scan: false)
+    # so the outer DAG schedules exp_bkg/exp_sig/exp_stat before make_combine_inputs writes the datacard.
+    decompose = True if config is None else bool(config.get("decompose_likelihood_scan", True))
+    if not groups and not is_stat_only and decompose:
+        exp_types = ["exp", "exp_bkg", "exp_sig", "exp_stat"]
+        obs_types = ["obs", "obs_bkg", "obs_sig", "obs_stat"]
+    elif has_sig_systs and (has_bkg_systs or not is_stat_only):
         exp_types = ["exp", "exp_bkg", "exp_sig", "exp_stat"]
         obs_types = ["obs", "obs_bkg", "obs_sig", "obs_stat"]
     else:
