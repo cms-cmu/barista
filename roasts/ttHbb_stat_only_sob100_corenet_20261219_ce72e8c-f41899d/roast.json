@@ -182,9 +182,28 @@
     "nautilus": {
       "checkout": "/workspace/users/algomez/prod/ttHbb_stat_only_sob100_corenet_20261219_ce72e8c-f41899d/barista",
       "checked_out": "2026-12-19 20:05:17"
+    },
+    "cmslpc": {
+      "checkout": "/uscms_data/d3/algomez/HH4b/barista-corenet-tthbb",
+      "ssh": "algomez@cmslpc-el9.fnal.gov",
+      "checked_out": "2026-12-20 01:12:00"
     }
   },
-  "publish": {},
+  "publish": {
+    "eos": "/eos/user/a/algomez/www/ttHbb/prod/ttHbb_stat_only_sob100_corenet_20261219_ce72e8c-f41899d",
+    "url": "https://plotsalgomez.webtest.cern.ch/ttHbb/prod/ttHbb_stat_only_sob100_corenet_20261219_ce72e8c-f41899d/",
+    "ts": "2026-12-21 12:51:34",
+    "ok": true,
+    "pages": [
+      "output/ttHbb/PhaseC_4_FvT_closure/plots_FvT_closure/index.html",
+      "output/ttHbb/PhaseC_4_FvT_closure/plots_ttbar3b_MC_vs_d3/index.html",
+      "output/ttHbb/PhaseC_4_FvT_closure/plots_ttbar_MC_vs_d3/index.html",
+      "output/ttHbb/PhaseF_1_analysis/cutflow_crosscheck_ttHbb_stat_only_sob100_corenet.html",
+      "output/ttHbb/PhaseF_1_analysis/cutflow_ttHbb_stat_only_sob100_corenet.html",
+      "output/ttHbb/PhaseF_1_analysis/plots_ttHbb_stat_only_sob100_corenet/index.html",
+      "output/ttHbb/PhaseF_2_stats/summary.html"
+    ]
+  },
   "history": [
     {
       "ts": "2026-12-19 20:05:14",
@@ -210,6 +229,12 @@
     {
       "ts": "2026-12-20 12:21:00",
       "event": "archive",
+      "host": "cmslpc",
+      "ok": true
+    },
+    {
+      "ts": "2026-12-21 12:51:34",
+      "event": "publish",
       "host": "cmslpc",
       "ok": true
     }
