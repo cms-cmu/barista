@@ -250,7 +250,7 @@ therefore loses at most the epoch in progress, plus the staging time.
 |---|---|
 | `xrootd` (default) | `xrdcp` from the URLs in the metadata (FNAL EOS, CMU Tier-3, ...), 16 parallel streams. Needs `proxy/x509_proxy`. |
 | `gcs` | `gcloud storage rsync` from `$ORCHARD_BUCKET/data/<host>/<path>`. No proxy, and fastest from a compute node. |
-| `none` | no staging: read over XRootD during the training, as on the other clusters. **Best for HCR trainings**: the loader reads ~20 branches of each picoAOD, so reading 22 M training events remotely takes minutes, while staging the whole files of the 2025 FvT inputs (554 GB) takes ~45 min at the ~200 MB/s measured from FNAL |
+| `none` | no staging: read over XRootD during the training, as on the other clusters. **Best for CoReNet trainings**: the loader reads ~20 branches of each picoAOD, so reading 22 M training events remotely takes minutes, while staging the whole files of the 2025 FvT inputs (554 GB) takes ~45 min at the ~200 MB/s measured from FNAL |
 
 To fill the bucket mirror once, so that later jobs (and preempt restarts) do not depend on the grid:
 

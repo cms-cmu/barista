@@ -30,6 +30,16 @@ git clone ssh://git@gitlab.cern.ch:7999/cms-cmu/bbreww.git
 
 `coffea4bees/` and `bbreww/` are gitignored inside `barista/` and tracked as independent Git repositories. Commit and push changes inside each subrepository separately.
 
+### CoReNet (ML Classifier Architecture)
+
+No manual installation is needed for **[CoReNet](https://github.com/cms-cmu/CoReNet)**: `./run_container` reads the pinned commit SHA from `software/corenet_ref.txt`, downloads and caches it under `.corenet/<ref>/src` (gitignored), and automatically prepends it to `PYTHONPATH` inside the container. `bin/roast` and GitLab CI use the same pinned ref.
+
+If you are actively developing CoReNet locally, clone it inside the `barista` root—`./run_container` automatically prefers `./CoReNet/src` over the cached tarball:
+
+```bash
+git clone https://github.com/cms-cmu/CoReNet.git
+```
+
 ## 2. Container Execution (`./run_container`)
 
 [`run_container`](../../run_container) auto-detects the host cluster (`cmslpc`, `lxplus`, `falcon`, `bridges2`, `delta`, etc.), binds the grid proxy and storage paths, and launches the requested environment:

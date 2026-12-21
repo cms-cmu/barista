@@ -33,6 +33,7 @@ Maintained by the analysis team. Agents: follow this, and do not edit it unless 
 | `software/combine/` | `apptainer_env.sh` sourced inside the CMS Combine container |
 | `software/conda/` | Legacy `environment.yml` (prefer `run_container` or `pixi.toml`) |
 | `software/condor/` | `submit_classifier_lxplus.sh` for HTCondor GPU jobs on `lxplus` |
+| `software/corenet_ref.txt` | Pinned `cms-cmu/CoReNet` commit SHA auto-fetched into `.corenet/<ref>/src` by `run_container`, `bin/roast`, and CI |
 | `software/delta/` | NCSA Delta EOS-spool agent (`agent.py`, `agent.sh`), `env.sh`, `remote.py`, `spool.py`, `train.sbatch` |
 | `software/dockerfiles/` | Container recipes (`Dockerfile_analysis*`, `ml/Dockerfile.ml`) and `stages_build.yml` |
 | `software/kubernetes/` | Nautilus / GCP GKE Job scripts (`nautilus_submit.py`, `nautilus_status.py`, `nautilus_cancel.py`) and manifests (`gcp_setup.yaml`) |
