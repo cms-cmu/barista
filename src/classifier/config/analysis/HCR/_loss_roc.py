@@ -650,6 +650,28 @@ class _generate_group_diagnostics_and_gallery:
                 "note": "Evaluation at best/last epoch",
             })
 
+        metrics_payload = {
+            "group": int(self._group),
+            "k_folds": int(k_folds),
+            "best_epoch": int(best_ep),
+            "best_val_loss": float(best_val),
+            "best_train_loss": float(best_tr),
+            "gap": float(best_gap),
+            "fold_std": float(best_std),
+            "z_pull": float(best_z),
+            "status": status_text,
+            "status_badge": status_badge,
+            "summary_aucs": summary_aucs,
+            "epochs": [int(e) for e in epochs],
+            "mean_val_loss": [float(x) for x in mean_val],
+            "mean_train_loss": [float(x) for x in mean_tr],
+            "std_val_loss": [float(x) for x in std_val],
+            "z_pull_per_epoch": [float(x) for x in z_pull] if k_folds > 1 else [0.0] * len(epochs),
+        }
+        metrics_json_path = report_dir / f"metrics_group_{self._group}.json"
+        with fsspec.open(metrics_json_path, "wt") as f:
+            json.dump(metrics_payload, f, indent=2)
+
         template_dir = EOS(__file__).parent.parent.parent.parent / "monitor" / "template" / "html"
         if not (template_dir / "classifier_report.html").exists:
             # Fallback to repo root src/ path if __file__ is in a different relative location
