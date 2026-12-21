@@ -858,7 +858,11 @@ def _build_model(saved):
             spec = parse_config(arch.resolved)
         else:
             spec, _ = resolve_corenet_spec(
-                arch, saved["label"], saved["input"]["feature_ancillary"]
+                arch,
+                saved["label"],
+                saved["input"]["feature_ancillary"],
+                canjet_features=saved["input"].get("feature_CanJet"),
+                notcanjet_features=saved["input"].get("feature_NotCanJet"),
             )
         inputs = arch.inputs or {"b": Input.CanJet, "other": Input.NotCanJet}
         corenet = _CoReNetNetwork(device="cpu", inputs=inputs, spec=spec)
