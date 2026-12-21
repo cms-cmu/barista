@@ -28,7 +28,7 @@ Analysis code is split across three Git repositories so framework infrastructure
 | Run unit tests, `coffea4bees` test scripts, or local CI | [Testing](/getting-started/testing/) |
 | Understand the codebase layout and `base:` config layering | [Architecture](/concepts/architecture/) · [Configuration](/concepts/configuration/) |
 | Run full analyses, skims, friend trees, or Combine | [Running an analysis](/guides/running-analysis/) |
-| Train or evaluate HCR / FeynNet classifiers | [Classifiers](/guides/classifier/) |
+| Train or evaluate CoReNet / FeynNet classifiers | [Classifiers](/guides/classifier/) |
 | Run or inspect reproducible production batches (`bin/roast`) | [Cupping notes](/prod/) · [Using roast](/prod/using_roast/) |
 | Check cluster environments (LPC, lxplus, Falcon, GCP, ORCHARD, Delta) | [Software & compute](/software/) |
 | Read or update AI agent rules and maps | [Agent rules](/agents/rules/) · [Repo map](/agents/repo-map/) |

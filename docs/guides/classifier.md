@@ -1,21 +1,35 @@
 ---
 title: Classifier Guide
-description: Training, evaluating, and diagnosing HCR (FvT, SvB, MvD) neural network classifiers with Snakemake and the modular task CLI.
+description: Training, evaluating, and diagnosing CoReNet (FvT, SvB, MvD) neural network classifiers with Snakemake and the modular task CLI.
 ---
 
 The `src/classifier/` package provides a PyTorch-based machine learning framework for training, evaluating, and diagnosing neural network classifiers across CMS HH4b and ttHbb analyses.
 
 > **Agents:** Never train FvT on the Signal Region (SR); FvT is strictly trained in the Sideband (SB) to preserve blinding. All classifier Snakemake workflows and dry-runs should run on the target cluster (`cmslpc`, `falcon`, `bridges2`, `lxplus`, `delta`) rather than locally.
 
-## Classifier Tasks (HCR / FvT / SvB / MvD)
+## Classifier Tasks (CoReNet / FvT / SvB / MvD)
 
-The primary architecture is the **Hierarchical Combinatoric ResNet (HCR)** (`src/classifier/nn/blocks/HCR.py`, `src/classifier/ml/models/HCR.py`). Analysis-specific dataset definitions, model configurations, and workflows live in `coffea4bees/classifier/` and are discovered at runtime via the `CLASSIFIER_CONFIG_PATHS` environment variable (e.g., `CLASSIFIER_CONFIG_PATHS=coffea4bees`), which merges `src/classifier/config/` and `coffea4bees/classifier/config/`.
+The neural network architecture is **[CoReNet](https://github.com/cms-cmu/CoReNet)** (Combinatorial Residual Network), pulled from the pinned commit in `software/corenet_ref.txt` (or a local `./CoReNet` clone if present) and wrapped by `src/classifier/ml/models/HCR.py` (`_CoReNetNetwork`, `resolve_corenet_spec`, ONNX export via `corenet.export`). Event topologies and hyperparameters are declared in YAML under `coffea4bees/classifier/config/corenet/` (`HH4b.yml`, `HH4b_lowpt.yml`, `HH4b_boosted.yml`) and passed via `--network`.
+
+Analysis-specific dataset definitions, model configurations, and workflows live in `coffea4bees/classifier/` and are discovered at runtime via the `CLASSIFIER_CONFIG_PATHS` environment variable (e.g., `CLASSIFIER_CONFIG_PATHS=coffea4bees`), which merges `src/classifier/config/` and `coffea4bees/classifier/config/`.
+
+> **Note:** Existing task module names (`HCR.FvT.*`, `HCR.SvB.*`, `HCR.MvD.*`) and friend-tree keys (`@@HCR_input`) retain the `HCR` prefix as internal namespaces for config/dataset compatibility.
 
 | Task | Purpose | Typical Config Path (`coffea4bees/classifier/config/workflows/`) |
 | --- | --- | --- |
-| **FvT** | Four-tag vs. Three-tag background reweighting (trained exclusively in SB) | `HH4b_2024_v2/FvT/`, `HH4b_2024_v2_lowpt/FvT/`, `HH4b_Run3/FvT/` |
-| **SvB** | Signal vs. Background discriminant (uses FvT friend trees for data) | `HH4b_2024_v2/SvB/`, `HH4b_2024_v2_lowpt/SvB/`, `HH4b_Run3/SvB/` |
+| **FvT** | Four-tag vs. Three-tag background reweighting (trained exclusively in SB) | `HH4b_2024_v2/FvT_corenet/`, `HH4b_2024_v2_lowpt/`, `HH4b_Run3/FvT_corenet/`, `ttHbb_Run2/` |
+| **SvB** | Signal vs. Background discriminant (uses FvT friend trees for data) | `HH4b_2024_v2/SvB_corenet/`, `HH4b_2024_v2_lowpt/`, `HH4b_Run3/SvB_corenet/`, `ttHbb_Run2/` |
 | **MvD** | Mixed vs. Data discriminant (Run 3 mixed-data background modeling) | `HH4b_Run3/MvD/` |
+
+### CoReNet Configuration Flags
+
+Pass these options to the model task (`HCR.*.Train`) in `train.yml`:
+
+- **`--network file:##coffea4bees/classifier/config/corenet/<channel>.yml`**: Required CoReNet event description (`objects`, `hypotheses`, `outputs`, `combine`, `training`). `event:` and `labels:` are injected automatically from `InputBranch.feature_ancillary` and `MultiClass.trainable_labels`, and extra per-jet features from `InputBranch.feature_CanJet` / `feature_NotCanJet` are propagated automatically.
+- **`--inputs "{b: CanJet, other: NotCanJet}"`**: Maps CoReNet role names to batch keys (default shown).
+- **`--architecture "{n_features: 8, attention: true, use_attention_gate: false, use_kv_proj: false}"`**: Optional overrides mapped onto CoReNet `training.*` fields (`features`, `attention_gate`, `kv_projection`, and stripping `context` when `attention: false`).
+
+Trained CoReNet models are exported to **ONNX + sidecar JSON** (`Final_onnx` output stage) and evaluated on CPU inside Coffea processors via `CoReNetEnsemble` (`coffea4bees/analysis/helpers/classifier/CoReNet.py`, pure NumPy + `onnxruntime`).
 
 ## Running with Snakemake
 
@@ -25,7 +39,7 @@ The unified workflow [`src/classifier/workflow/Snakefile`](../../src/classifier/
 
 ```text
 train ──► yields       (local, HTML/JSON event yields & ratios)
-      ──► analyze      (CPU, HCR.LossROC plots & metrics)
+      ──► analyze      (CPU, LossROC plots & metrics)
       ──► evaluate     (GPU, friend trees; or evaluate_split_wf ─► evaluate_split ─► evaluate_combine)
       ──► plot_inputs_raw      (CPU, optional: plot_inputs: true)
       ──► plot_inputs_dataprep (CPU, optional: plot_inputs: true)
@@ -207,7 +221,7 @@ To adapt the classifier to a new selection or architecture without editing `src/
 
 1. **Datasets & labeling (`coffea4bees/classifier/config/dataset/`):** Select samples from metadata, assign labels via `add_label_index`, apply `--norm` to scale background weights, and attach input/FvT friend trees with `--friends <selection> <json>@@<key>` and JCM weights with `--JCM-weight <selection> <yml>@@<key>`.
 2. **Input tensors (`src/classifier/config/setting/HCR.py`):** Configure branch names matching the `--friends` JSON produced by the analysis skimmer/processor.
-3. **Neural network & model wrapper (`src/classifier/nn/blocks/HCR.py`, `src/classifier/ml/models/HCR.py`):** The primary network output must match the number of trainable labels in its second dimension; auxiliary outputs can be returned alongside it for loss/evaluation.
+3. **CoReNet event description & model wrapper (`coffea4bees/classifier/config/corenet/*.yml`, `src/classifier/ml/models/HCR.py`):** Define object collections, roles, decay hypotheses, and outputs in YAML; `resolve_corenet_spec()` fills `event`, `labels`, and any extra `InputBranch` jet features automatically.
 4. **Model & analysis config (`coffea4bees/classifier/config/model/`, `src/classifier/config/analysis/HCR/`):** Define trainable labels, event selections, k-fold seeds, ROC curves, and evaluation outputs. Override `HCR.LossROC` in `coffea4bees/classifier/config/analysis/` if custom diagnostics are needed.
 
 ## Monitor System
