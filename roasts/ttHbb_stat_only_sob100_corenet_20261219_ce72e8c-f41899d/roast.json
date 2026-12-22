@@ -18,7 +18,7 @@
   "config": {
     "source": "agent/scratch/2026-12-19_corenet-tthbb/ttHbb_stat_only_sob100_corenet.yml",
     "captured": "config.yml",
-    "sha256": "114acf95d3b84609ff4a1994c0761654657be546d9aab50817dcacd951ed5f02",
+    "sha256": "c15ad2ddbf321bc71a1fd2f6093dbe7684ab0b28b8f4e71efbfd0ae0a76a1984",
     "base": [
       {
         "source": "coffea4bees/workflows/config/base/common.yml",
@@ -167,6 +167,18 @@
           "job_name": "roast-tthbb-stat-only-sob100-corenet-0c1a35-d",
           "namespace": "cms-cmu",
           "config_sha256": "114acf95d3b8"
+        },
+        {
+          "ts": "2026-12-21 17:56:42",
+          "cores": 16,
+          "extra": "",
+          "targets": "",
+          "dry_run": false,
+          "test": false,
+          "resume": false,
+          "job_name": "roast-tthbb-stat-only-sob100-corenet-0c1a35-d",
+          "namespace": "cms-cmu",
+          "config_sha256": "b3ad7637db4a"
         }
       ]
     },
@@ -175,7 +187,35 @@
       "host": "cmslpc",
       "snakefile": "coffea4bees/workflows/Snakefile_PhaseF.smk",
       "targets": "",
-      "extra": ""
+      "extra": "",
+      "runs": [
+        {
+          "ts": "2026-12-21 20:58:28",
+          "cores": 4,
+          "extra": "-n",
+          "user_extra": "",
+          "targets": "",
+          "dry_run": true,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_stat_only_sob100_corenet_ce72e8c-f41899d_F",
+          "ssh": "algomez@cmslpc-el9.fnal.gov",
+          "config_sha256": "c15ad2ddbf32"
+        },
+        {
+          "ts": "2026-12-21 20:59:23",
+          "cores": 4,
+          "extra": "",
+          "user_extra": "",
+          "targets": "",
+          "dry_run": false,
+          "test": false,
+          "resume": false,
+          "window": "ttHbb_stat_only_sob100_corenet_ce72e8c-f41899d_F",
+          "ssh": "algomez@cmslpc-el9.fnal.gov",
+          "config_sha256": "c15ad2ddbf32"
+        }
+      ]
     }
   ],
   "hosts": {
@@ -192,9 +232,11 @@
   "publish": {
     "eos": "/eos/user/a/algomez/www/ttHbb/prod/ttHbb_stat_only_sob100_corenet_20261219_ce72e8c-f41899d",
     "url": "https://plotsalgomez.webtest.cern.ch/ttHbb/prod/ttHbb_stat_only_sob100_corenet_20261219_ce72e8c-f41899d/",
-    "ts": "2026-12-21 12:51:34",
+    "ts": "2026-12-22 09:08:10",
     "ok": true,
     "pages": [
+      "logs/F_rulegraph.svg",
+      "logs/F_summary.txt",
       "output/ttHbb/PhaseC_4_FvT_closure/plots_FvT_closure/index.html",
       "output/ttHbb/PhaseC_4_FvT_closure/plots_ttbar3b_MC_vs_d3/index.html",
       "output/ttHbb/PhaseC_4_FvT_closure/plots_ttbar_MC_vs_d3/index.html",
@@ -237,13 +279,53 @@
       "event": "publish",
       "host": "cmslpc",
       "ok": true
+    },
+    {
+      "ts": "2026-12-21 17:56:42",
+      "event": "config-edited",
+      "sha256": "b3ad7637db4a"
+    },
+    {
+      "ts": "2026-12-21 17:56:42",
+      "event": "submit",
+      "step": "D",
+      "host": "nautilus"
+    },
+    {
+      "ts": "2026-12-21 20:58:28",
+      "event": "config-edited",
+      "sha256": "c15ad2ddbf32"
+    },
+    {
+      "ts": "2026-12-21 20:58:28",
+      "event": "submit",
+      "step": "F",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-21 20:59:23",
+      "event": "submit",
+      "step": "F",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-22 09:06:29",
+      "event": "archive",
+      "host": "cmslpc",
+      "ok": true
+    },
+    {
+      "ts": "2026-12-22 09:08:10",
+      "event": "publish",
+      "host": "cmslpc",
+      "ok": true
     }
   ],
-  "notes": "ttHbb CoReNet (F/F: use_kv_proj=False, use_attention_gate=False) validated end-to-end (C 11/11, C4 plots ok, D 18/18, F 93/93). Inclusive exp.sig=7.632, exp.limit=0.2529 (beats T/T 7.543 / 0.2559 and legacy F/F 7.255 / 0.2666).",
+  "notes": "ttHbb CoReNet (F/F: use_kv_proj=False, use_attention_gate=False) validated end-to-end. Fixed SvB (attention: false, coffea4bees!991) rerun in D (9/9, val loss 0.51968, Z=+0.15sigma) and added to F (157/157). Inclusive SvB_MA: exp.sig=7.63, exp.limit=0.253; SvB (no attention): exp.sig=4.95, exp.limit=0.395.",
   "category": "",
   "archive": {
     "eos": "root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod/ttHbb_stat_only_sob100_corenet_20261219_ce72e8c-f41899d",
-    "ts": "2026-12-20 12:21:00",
+    "ts": "2026-12-22 09:06:29",
     "ok": true
   }
 }

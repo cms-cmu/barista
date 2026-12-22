@@ -277,6 +277,7 @@ svb:
       - --kfold-seed-offsets 0
       - --architecture
       - n_features: 8
+        attention: false
       - --training FixedStep
       - epoch: 20
         bs_init: 1024
@@ -449,7 +450,7 @@ analysis_config:
     apply_lepton_veto: false
     run_SvB: true
     SvB_MA: true
-    SvB: null
+    SvB: true
     candidates_selection_cfg: coffea4bees/analysis/metadata/candidates_selection_thresholds_ttHbb_sob100.yml
     hist_cuts:
     - pass_nSelJets_gt6
@@ -467,6 +468,7 @@ analysis_config:
     friends:
       FvT: '{eos_prod}/{roast_id}/friend/FvT_ttHbb_stitched/result.json@@analysis.0.merged'
       SvB_MA: '{eos_prod}/{roast_id}/friend/SvB_MA_ttHbb_stitched/result.json@@analysis.0.merged'
+      SvB: '{eos_prod}/{roast_id}/friend/SvB_ttHbb_stitched/result.json@@analysis.0.merged'
 plot_config: coffea4bees/plots/metadata/plotsAll_ttHbb.yml
 plot_extra_arguments: ''
 known_counts: coffea4bees/analysis/tests/known_Counts_ttHbb.yml
@@ -477,6 +479,8 @@ convert_hist_to_json:
   histos:
   - SvB_MA.ps
   - SvB_MA.ps_ttHbb
+  - SvB.ps
+  - SvB.ps_ttHbb
 make_combine_inputs:
   rebin: 12
   stat_only: --stat_only
@@ -522,6 +526,54 @@ channels:
     signallabel: ttHbb
     othersignal: ''
     variable: SvB_MA.ps_ttHbb
+    signal: ttHbb
+    closure_subdir: ttHbb
+    region: SR
+    cut: pass_nSelJets_gt6_passLeptonVeto
+    rebin: 24
+    stat_only: false
+    metadata: coffea4bees/stats_analysis/metadata/ttHbb.yml
+    combine_flags: --three_tag threeTag --four_tag fourTag --region SR --blind
+  inclusive_svb:
+    signallabel: ttHbb
+    othersignal: ''
+    variable: SvB.ps_ttHbb
+    signal: ttHbb
+    closure_subdir: ttHbb
+    region: SR
+    cut: sum
+    rebin: 24
+    stat_only: false
+    metadata: coffea4bees/stats_analysis/metadata/ttHbb.yml
+    combine_flags: --three_tag threeTag --four_tag fourTag --region SR --blind
+  lepton_veto_svb:
+    signallabel: ttHbb
+    othersignal: ''
+    variable: SvB.ps_ttHbb
+    signal: ttHbb
+    closure_subdir: ttHbb
+    region: SR
+    cut: passLeptonVeto
+    rebin: 24
+    stat_only: false
+    metadata: coffea4bees/stats_analysis/metadata/ttHbb.yml
+    combine_flags: --three_tag threeTag --four_tag fourTag --region SR --blind
+  jets_gt6_svb:
+    signallabel: ttHbb
+    othersignal: ''
+    variable: SvB.ps_ttHbb
+    signal: ttHbb
+    closure_subdir: ttHbb
+    region: SR
+    cut: pass_nSelJets_gt6
+    rebin: 24
+    stat_only: false
+    metadata: coffea4bees/stats_analysis/metadata/ttHbb.yml
+    combine_flags: --three_tag threeTag --four_tag fourTag --region SR --blind
+  jets_gt6_lepton_veto_svb:
+    signallabel: ttHbb
+    othersignal: ''
+    variable: SvB.ps_ttHbb
     signal: ttHbb
     closure_subdir: ttHbb
     region: SR
