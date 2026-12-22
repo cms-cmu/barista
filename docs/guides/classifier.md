@@ -210,8 +210,8 @@ Tab-completion scripts live at `src/classifier/install.sh` and `src/classifier/u
 ### Performance Tuning Options
 
 - **Training (`main: train`):** Increase `--max-trainers` to train k-folds/models concurrently (GPU/CPU/memory bounded) and `--max-loaders` / dataset `--max-workers` for parallel ROOT loading.
-- **DataLoader (`-setting ml.DataLoader`):** Keep `optimize_sliceable_dataset: true` when datasets fit in memory (uses C++ parallel slicing); set `gpu_resident: true` to stage `NamedTensorDataset` on CUDA; tune `batch_eval` (default `32768`) and `num_workers` (when `optimize_sliceable_dataset` is disabled).
-- **Training loop (`-setting ml.Training`):** Set `disable_benchmark: true` to skip per-epoch benchmarks, `precision: bf16` (or `fp16` for narrower nets) to halve activation memory, and `cuda_graph_max_bs` (default `4096`, `0` disables).
+- **DataLoader (`-setting ml.DataLoader`):** Keep `optimize_sliceable_dataset: true` when datasets fit in memory (uses C++ parallel slicing); `gpu_resident: true` (default) stages `NamedTensorDataset` on CUDA with automatic OOM fallback; tune `batch_eval` (default `32768`) and `num_workers` (when `optimize_sliceable_dataset` is disabled).
+- **Training loop (`-setting ml.Training`):** Set `disable_benchmark: true` to skip per-epoch benchmarks, `precision: bf16` (or `fp16` for narrower nets) to halve activation memory, and `cuda_graph_max_bs` (default `16384`, `0` disables).
 - **Evaluation (`main: evaluate`):** Increase `--max-evaluators` and `-setting ml.DataLoader` `batch_eval` / `num_workers`.
 - **K-fold merging (`-analysis kfold.Merge`):** Increase `--workers` and set a finite `--step` (e.g., `100000`) to chunk ROOT reads.
 
