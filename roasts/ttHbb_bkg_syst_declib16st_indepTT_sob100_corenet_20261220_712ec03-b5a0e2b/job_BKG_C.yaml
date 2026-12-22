@@ -1,0 +1,134 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: roast-tthbb-bkg-syst-declib16st-indeptt-s-f26c7d-bkg-c
+  namespace: cms-cmu
+  labels:
+    roast: "ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_2-f26c7d58aca4"
+    step: "BKG_C"
+    app: "roast-runner"
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        roast: "ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_2-f26c7d58aca4"
+        step: "BKG_C"
+    spec:
+      restartPolicy: Never
+      serviceAccountName: roast-runner
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: NotIn
+                values:
+                - tu.gp-engine.greatplains.net
+                - k8s-chase-ci-03.calit2.optiputer.net
+      containers:
+      - name: orchestrator
+        image: docker.io/snakemake/snakemake:v9.27.0
+        imagePullPolicy: Always
+        env:
+        - name: GITLAB_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: gitlab-archive-token
+              key: token
+              optional: true
+        workingDir: /workspace
+        command: ["bash", "-c"]
+        args:
+        - |
+          set -e
+          echo "=== roast ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b step BKG_C start $(date) on nautilus ==="
+          mkdir -p /workspace/users/algomez/prod/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/barista/logs /workspace/users/algomez/prod/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/barista/roasts/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b
+          cd /workspace/users/algomez/prod/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/barista
+          for item in proxy run_container runner.py pixi.toml pixi.lock; do
+              if [ -e /workspace/users/algomez/barista/"$item" ] && [ ! -e /workspace/users/algomez/prod/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/barista/"$item" ]; then
+                  cp -al /workspace/users/algomez/barista/"$item" /workspace/users/algomez/prod/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/barista/"$item" 2>/dev/null || cp -r /workspace/users/algomez/barista/"$item" /workspace/users/algomez/prod/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/barista/"$item"
+              fi
+          done
+          if [ ! -s /workspace/users/algomez/prod/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/barista/proxy/x509_proxy ] && [ -s /workspace/users/algomez/barista/proxy/x509_proxy ]; then
+              mkdir -p /workspace/users/algomez/prod/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/barista/proxy && cp -f /workspace/users/algomez/barista/proxy/x509_proxy /workspace/users/algomez/prod/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/barista/proxy/x509_proxy
+          fi
+          if [ ! -d /workspace/users/algomez/prod/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/barista/src ]; then
+              echo "[bootstrap] fetching barista 712ec03 from https://gitlab.cern.ch/cms-cmu/barista/-/archive/712ec03cf315144d77dcd1e8985c574182dd1751/barista-712ec03cf315144d77dcd1e8985c574182dd1751.tar.gz"
+              python3 -c 'import io, os, sys, tarfile, urllib.request; req = urllib.request.Request(sys.argv[1], headers={"PRIVATE-TOKEN": os.environ["GITLAB_TOKEN"]} if os.environ.get("GITLAB_TOKEN") else {}); data = urllib.request.urlopen(req, timeout=120).read(); skip = ("roasts/", "docs/"); tf = tarfile.open(fileobj=io.BytesIO(data), mode="r:gz"); members = []; [(setattr(m, "name", m.name.split("/", 1)[1]), members.append(m)) for m in tf.getmembers() if "/" in m.name and m.name.split("/", 1)[1] and not m.name.split("/", 1)[1].startswith(skip)]; tf.extractall(sys.argv[2], members=members)' https://gitlab.cern.ch/cms-cmu/barista/-/archive/712ec03cf315144d77dcd1e8985c574182dd1751/barista-712ec03cf315144d77dcd1e8985c574182dd1751.tar.gz /workspace/users/algomez/prod/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/barista
+          fi
+          if [ ! -d /workspace/users/algomez/prod/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/barista/coffea4bees/workflows ]; then
+              echo "[bootstrap] fetching coffea4bees c107396 from https://gitlab.cern.ch/cms-cmu/coffea4bees/-/archive/c1073962221dd04387a591cba2dfc5b7f5132896/coffea4bees-c1073962221dd04387a591cba2dfc5b7f5132896.tar.gz"
+              mkdir -p /workspace/users/algomez/prod/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/barista/coffea4bees
+              python3 -c 'import io, os, sys, tarfile, urllib.request; req = urllib.request.Request(sys.argv[1], headers={"PRIVATE-TOKEN": os.environ["GITLAB_TOKEN"]} if os.environ.get("GITLAB_TOKEN") else {}); data = urllib.request.urlopen(req, timeout=120).read(); skip = ("jet_clustering/", "archive/", "analysis/trigger_emulator/data/", "hemisphere_mixing/"); tf = tarfile.open(fileobj=io.BytesIO(data), mode="r:gz"); members = []; [(setattr(m, "name", m.name.split("/", 1)[1]), members.append(m)) for m in tf.getmembers() if "/" in m.name and m.name.split("/", 1)[1] and not m.name.split("/", 1)[1].startswith(skip)]; tf.extractall(sys.argv[2], members=members)' https://gitlab.cern.ch/cms-cmu/coffea4bees/-/archive/c1073962221dd04387a591cba2dfc5b7f5132896/coffea4bees-c1073962221dd04387a591cba2dfc5b7f5132896.tar.gz /workspace/users/algomez/prod/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/barista/coffea4bees
+          fi
+          if [ -f /workspace/users/algomez/prod/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/barista/software/corenet_ref.txt ]; then
+              _cn_ref=$(tr -d '[:space:]' < /workspace/users/algomez/prod/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/barista/software/corenet_ref.txt)
+              if [ -n "$_cn_ref" ] && [ ! -d /workspace/users/algomez/prod/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/barista/.corenet/"$_cn_ref"/src/corenet ]; then
+                  if [ -d /workspace/users/algomez/barista/.corenet/"$_cn_ref"/src/corenet ]; then
+                      echo "[bootstrap] copying CoReNet $_cn_ref from reference checkout"
+                      mkdir -p /workspace/users/algomez/prod/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/barista/.corenet && cp -a /workspace/users/algomez/barista/.corenet/"$_cn_ref" /workspace/users/algomez/prod/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/barista/.corenet/"$_cn_ref"
+                  else
+                      echo "[bootstrap] fetching CoReNet $_cn_ref from GitHub"
+                      _cn_tmp=/workspace/users/algomez/prod/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/barista/.corenet/"$_cn_ref".tmp.$$
+                      mkdir -p "$_cn_tmp"
+                      python3 -c 'import io, sys, tarfile, urllib.request; data = urllib.request.urlopen(sys.argv[1], timeout=120).read(); tf = tarfile.open(fileobj=io.BytesIO(data), mode="r:gz"); members = []; [(setattr(m, "name", m.name.split("/", 1)[1]), members.append(m)) for m in tf.getmembers() if "/" in m.name and m.name.split("/", 1)[1]]; tf.extractall(sys.argv[2], members=members)' "https://github.com/cms-cmu/CoReNet/archive/${_cn_ref}.tar.gz" "$_cn_tmp" && mv -f "$_cn_tmp" /workspace/users/algomez/prod/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/barista/.corenet/"$_cn_ref" || rm -rf "$_cn_tmp"
+                  fi
+              fi
+          fi
+          python3 -c 'import base64, io, sys, tarfile; tarfile.open(fileobj=io.BytesIO(base64.b64decode(sys.argv[1])), mode="r:gz").extractall(sys.argv[2])' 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 /workspace/users/algomez/prod/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/barista
+          pip install --no-cache-dir --quiet snakemake-executor-plugin-cluster-generic fsspec fsspec-xrootd
+          mkdir -p /etc/grid-security && ln -sfn /workspace/shared/certificates /etc/grid-security/certificates
+          export X509_CERT_DIR=/etc/grid-security/certificates
+          if [ -s "$PWD/proxy/x509_proxy" ]; then
+              install -m 600 "$PWD/proxy/x509_proxy" /tmp/x509_proxy
+              export X509_USER_PROXY=/tmp/x509_proxy
+          else
+              export X509_USER_PROXY="$PWD/proxy/x509_proxy"
+          fi
+          export PATH=/workspace/shared/bin:$PATH
+          export NAUTILUS_WORKDIR=/workspace/users/algomez/prod/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/barista
+          export NAUTILUS_NAMESPACE=cms-cmu
+          export CLASSIFIER_CONFIG_PATHS=coffea4bees
+          export ROAST_ID="ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b"
+          export ROAST_STEP="BKG_C"
+          cd /workspace/users/algomez/prod/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/barista
+          if [ -d "$PWD/CoReNet/src/corenet" ]; then
+              export PYTHONPATH="$PWD/CoReNet/src:${PYTHONPATH:-}"
+          elif [ -f "$PWD/software/corenet_ref.txt" ]; then
+              _cn_ref=$(tr -d '[:space:]' < "$PWD/software/corenet_ref.txt")
+              if [ -n "$_cn_ref" ] && [ -d "$PWD/.corenet/${_cn_ref}/src/corenet" ]; then
+                  export PYTHONPATH="$PWD/.corenet/${_cn_ref}/src:${PYTHONPATH:-}"
+              fi
+          fi
+          mkdir -p logs
+          LOG=logs/BKG_C.log
+          EXIT=logs/BKG_C.exit
+          rm -f "$EXIT"
+          rm -rf .snakemake/locks/* 2>/dev/null || true
+          mkdir -p .snakemake/locks
+
+          snakemake --rulegraph -s coffea4bees/workflows/Snakefile_bkg_syst_C.smk --configfile roasts/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/config.yml --profile software/snakemake/profiles/nautilus 2>/dev/null | sed -n '/^digraph /,$p' | dot -Tsvg > "logs/BKG_C_rulegraph.svg" 2>/dev/null || true
+          snakemake -s coffea4bees/workflows/Snakefile_bkg_syst_C.smk --configfile roasts/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/config.yml --profile software/snakemake/profiles/nautilus --jobs 16 --printshellcmds --config roast_id=ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b eos_prod=root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod web_prod=root://eosuser.cern.ch//eos/user/a/algomez/www/ttHbb/prod 2>&1 | tee "$LOG"
+          RC=${PIPESTATUS[0]}
+          echo "$RC" > "$EXIT"
+          if [ "$RC" = "0" ]; then
+              snakemake --summary -s coffea4bees/workflows/Snakefile_bkg_syst_C.smk --configfile roasts/ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b/config.yml --profile software/snakemake/profiles/nautilus > "logs/BKG_C_summary.txt" 2>/dev/null || true
+          fi
+          echo "=== roast ttHbb_bkg_syst_declib16st_indepTT_sob100_corenet_20261220_712ec03-b5a0e2b step BKG_C exit $RC $(date) ===" | tee -a "$LOG"
+          exit $RC
+        resources:
+          limits:
+            cpu: "2"
+            memory: "4Gi"
+          requests:
+            cpu: "2"
+            memory: "4Gi"
+        volumeMounts:
+        - mountPath: /workspace
+          name: ceph-storage
+      volumes:
+      - name: ceph-storage
+        persistentVolumeClaim:
+          claimName: cms-cmu-storage
