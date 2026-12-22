@@ -25,6 +25,7 @@ import torch.nn.functional as F
 import torch.types as tt
 from src.classifier.config.scheduler import SkimStep
 from src.classifier.config.setting.HCR import Input, InputBranch, Output
+from src.classifier.config.setting.ml import DataLoader as DataLoaderCfg
 from src.classifier.config.setting.ml import SplitterKeys, Training
 from src.classifier.config.state.label import MultiClass
 from torch import Tensor
@@ -797,6 +798,37 @@ class HCRTraining(MultiStageTraining):
         if corenet is not None and Training.compile:
             corenet.compile(Training.compile)
         validation_sets = self._splitter.get()
+        if DataLoaderCfg.gpu_resident and getattr(self.device, "type", str(self.device)) == "cuda":
+            from src.classifier.nn.dataset.sliceable import NamedTensorDataset
+
+            staged: dict[int, NamedTensorDataset] = {}
+            total_bytes = 0
+            try:
+                new_sets = {}
+                for split_name, ds in validation_sets.items():
+                    if isinstance(ds, NamedTensorDataset):
+                        key = id(ds)
+                        if key not in staged:
+                            gpu_ds = ds.to(self.device)
+                            staged[key] = gpu_ds
+                            total_bytes += sum(
+                                t.numel() * t.element_size() for t in gpu_ds.datasets.values()
+                            )
+                        new_sets[split_name] = staged[key]
+                    else:
+                        new_sets[split_name] = ds
+                if staged:
+                    validation_sets = new_sets
+                    logging.info(
+                        f"{self.name}: staged {len(staged)} NamedTensorDataset(s) on "
+                        f"{self.device} ({total_bytes / (1024**2):.1f} MiB VRAM)"
+                    )
+            except torch.cuda.OutOfMemoryError:
+                logging.warning(
+                    f"{self.name}: OOM staging dataset on {self.device}; falling back to CPU-resident tensors."
+                )
+                staged.clear()
+                torch.cuda.empty_cache()
         training_set = validation_sets[SplitterKeys.training]
         yield BenchmarkStage(
             name="Baseline",

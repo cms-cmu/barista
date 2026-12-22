@@ -6,7 +6,7 @@ executor: cluster-generic
 cluster-generic-submit-cmd: "python software/kubernetes/nautilus_submit.py"
 cluster-generic-status-cmd: "python software/kubernetes/nautilus_status.py"
 cluster-generic-cancel-cmd: "python software/kubernetes/nautilus_cancel.py"
-jobs: 16
+jobs: 48
 latency-wait: 60
 retries: 3
 keep-going: true
