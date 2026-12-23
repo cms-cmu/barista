@@ -641,6 +641,120 @@ def _save_fig(fig, output_dir, filename):
         fig.savefig(full, dpi=120)
 
 
+def _plot_single_correlation_matrix(feature_names, matrix, title, output_dir, filename):
+    """Render and save a single annotated Pearson correlation matrix heatmap."""
+    # Mask columns/rows that are constant (zero variance) so the plot has no NaN strips
+    valid_cols = np.all(np.isfinite(matrix), axis=0) & (np.nanstd(matrix, axis=0) > 0)
+    if np.sum(valid_cols) < 2:
+        print(f"  Skipping {filename}: fewer than 2 varying finite features")
+        return
+
+    names = [n for n, v in zip(feature_names, valid_cols) if v]
+    data = matrix[:, valid_cols]
+    corr = np.corrcoef(data, rowvar=False)
+    corr = np.nan_to_num(corr, nan=0.0)
+
+    n = len(names)
+    fig_size = max(8.0, 0.52 * n + 2.5)
+    fig, ax = plt.subplots(figsize=(fig_size, fig_size * 0.88))
+    im = ax.imshow(corr, cmap="coolwarm", vmin=-1.0, vmax=1.0, aspect="auto")
+    cbar = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+    cbar.set_label("Pearson correlation", fontsize=12)
+
+    ticks = np.arange(n)
+    ax.set_xticks(ticks)
+    ax.set_yticks(ticks)
+    tick_fs = max(7, min(11, int(180 / max(n, 1))))
+    ax.set_xticklabels(names, rotation=45, ha="right", fontsize=tick_fs)
+    ax.set_yticklabels(names, fontsize=tick_fs)
+
+    # Annotate cells when the matrix is reasonably readable
+    if n <= 30:
+        ann_fs = max(5, min(9, int(130 / max(n, 1))))
+        for i in range(n):
+            for j in range(n):
+                val = corr[i, j]
+                color = "white" if abs(val) > 0.6 else "black"
+                ax.text(j, i, f"{val:.2f}", ha="center", va="center", color=color, fontsize=ann_fs)
+
+    ax.set_title(title, fontsize=14, pad=12)
+    fig.tight_layout()
+    _save_fig(fig, output_dir, filename)
+    plt.close(fig)
+    print(f"  Saved {filename}")
+
+
+def plot_raw_correlation_matrices(data_by_label, groups, labels, n_canjet, raw_dir):
+    """Plot Pearson correlation matrices of raw CanJet and scalar ancillary inputs.
+
+    Produces one plot per physics label present in `data_by_label` plus one combined
+    plot (`correlation_matrix_all.png`). Padded `NotCanJet` slots are excluded so
+    correlations are computed over well-defined per-event features.
+    """
+    feature_specs = []
+    for group_name, branches in groups.items():
+        if group_name == "NotCanJet":
+            continue
+        if group_name == "CanJet":
+            for branch in branches:
+                for jet_idx in range(n_canjet):
+                    feature_specs.append((f"{branch}[{jet_idx}]", branch, jet_idx))
+        else:
+            for branch in branches:
+                feature_specs.append((branch, branch, None))
+
+    if len(feature_specs) < 2:
+        return
+
+    all_cols = []
+    all_names = None
+    for label in labels:
+        if label not in data_by_label:
+            continue
+        label_data = data_by_label[label]
+        cols = []
+        names = []
+        n_events = None
+        for fname, branch, jet_idx in feature_specs:
+            arr = label_data.get(branch, np.array([]))
+            if arr.size == 0:
+                continue
+            if jet_idx is not None:
+                if arr.ndim < 2 or jet_idx >= arr.shape[1]:
+                    continue
+                col = np.asarray(arr[:, jet_idx], dtype=np.float64)
+            else:
+                col = np.asarray(arr, dtype=np.float64).reshape(-1)
+            if n_events is None:
+                n_events = col.shape[0]
+            elif col.shape[0] != n_events:
+                continue
+            cols.append(col)
+            names.append(fname)
+
+        if len(cols) < 2:
+            continue
+        mat = np.column_stack(cols)
+        _plot_single_correlation_matrix(
+            names, mat,
+            f"Raw Input Correlation Matrix ({label})",
+            raw_dir, f"correlation_matrix_{label}.png",
+        )
+        if all_names is None:
+            all_names = names
+            all_cols.append(mat)
+        elif names == all_names:
+            all_cols.append(mat)
+
+    if len(all_cols) > 1:
+        combined = np.concatenate(all_cols, axis=0)
+        _plot_single_correlation_matrix(
+            all_names, combined,
+            "Raw Input Correlation Matrix (all labels)",
+            raw_dir, "correlation_matrix_all.png",
+        )
+
+
 def plot_raw(args, saved, files_by_label):
     """Plot raw input branches from friend tree ROOT files, split by label.
 
@@ -744,6 +858,8 @@ def plot_raw(args, saved, files_by_label):
                 _save_fig(fig, raw_dir, f"{branch}.png")
                 plt.close(fig)
                 print(f"  Saved {branch}.png")
+
+    plot_raw_correlation_matrices(data_by_label, groups, labels, n_canjet, raw_dir)
 
     print(f"Raw plots saved to {raw_dir}/")
 
