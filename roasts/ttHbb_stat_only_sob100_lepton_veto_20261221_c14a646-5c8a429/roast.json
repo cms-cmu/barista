@@ -234,7 +234,45 @@
       "checked_out": "2026-12-21 21:43:58"
     }
   },
-  "publish": {},
+  "publish": {
+    "eos": "/eos/user/a/algomez/www/ttHbb/prod/ttHbb_stat_only_sob100_lepton_veto_20261221_c14a646-5c8a429",
+    "url": "https://plotsalgomez.webtest.cern.ch/ttHbb/prod/ttHbb_stat_only_sob100_lepton_veto_20261221_c14a646-5c8a429/",
+    "ts": "2026-12-22 04:16:47",
+    "ok": true,
+    "pages": [
+      "logs/B_rulegraph.svg",
+      "logs/B_summary.txt",
+      "logs/C4_rulegraph.svg",
+      "logs/C4_summary.txt",
+      "logs/C_summary.txt",
+      "logs/D_summary.txt",
+      "logs/F_rulegraph.svg",
+      "logs/F_summary.txt",
+      "output/ttHbb/PhaseB_1_computeJCM/JCM_2024_v2/index.html",
+      "output/ttHbb/PhaseB_1_computeJCM/cutflow_NoJCM.html",
+      "output/ttHbb/PhaseB_1_computeJCM/cutflow_wJCM.html",
+      "output/ttHbb/PhaseB_1_computeJCM/plots_wJCM/index.html",
+      "output/ttHbb/PhaseC_4_FvT_closure/cutflow_FvT_closure.html",
+      "output/ttHbb/PhaseC_4_FvT_closure/plots_FvT_closure/index.html",
+      "output/ttHbb/PhaseC_4_FvT_closure/plots_ttbar3b_MC_vs_d3/index.html",
+      "output/ttHbb/PhaseC_4_FvT_closure/plots_ttbar_MC_vs_d3/index.html",
+      "output/ttHbb/PhaseC_4_FvT_closure/ttbar_MC_vs_d3_cutflow.html",
+      "output/ttHbb/PhaseC_FvT/plots/analyze/index.html",
+      "output/ttHbb/PhaseC_FvT/plots/index.html",
+      "output/ttHbb/PhaseC_FvT/training_summary.html",
+      "output/ttHbb/PhaseC_FvT/yields.html",
+      "output/ttHbb/PhaseD_SvB/plots/analyze/index.html",
+      "output/ttHbb/PhaseD_SvB/plots/index.html",
+      "output/ttHbb/PhaseD_SvB/yields.html",
+      "output/ttHbb/PhaseD_SvB_MA/plots/analyze/index.html",
+      "output/ttHbb/PhaseD_SvB_MA/plots/index.html",
+      "output/ttHbb/PhaseD_SvB_MA/yields.html",
+      "output/ttHbb/PhaseF_1_analysis/cutflow_crosscheck_ttHbb_stat_only_sob100_lepton_veto.html",
+      "output/ttHbb/PhaseF_1_analysis/cutflow_ttHbb_stat_only_sob100_lepton_veto.html",
+      "output/ttHbb/PhaseF_1_analysis/plots_ttHbb_stat_only_sob100_lepton_veto/index.html",
+      "output/ttHbb/PhaseF_2_stats/summary.html"
+    ]
+  },
   "history": [
     {
       "ts": "2026-12-21 21:43:10",
@@ -295,6 +333,18 @@
     {
       "ts": "2026-12-22 04:05:36",
       "event": "archive",
+      "host": "cmslpc",
+      "ok": true
+    },
+    {
+      "ts": "2026-12-22 04:16:17",
+      "event": "publish",
+      "host": "cmslpc",
+      "ok": false
+    },
+    {
+      "ts": "2026-12-22 04:16:47",
+      "event": "publish",
       "host": "cmslpc",
       "ok": true
     }
