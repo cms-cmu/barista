@@ -383,6 +383,8 @@ rule analyze:
         """
 
 
+EVAL_ONNX = bool(config.get("eval_onnx", True))
+
 EVAL_SHELL = """
         {params.init} && \
         mkdir -p $(dirname {output.flag}) $(dirname {log}) && \
@@ -406,6 +408,24 @@ EVAL_SHELL = """
         touch {output.flag}
         """
 
+EVAL_ONNX_SHELL = """
+        {params.init} && \
+        mkdir -p $(dirname {output.flag}) $(dirname {log}) && \
+        set +u && \
+        if [ -z "$X509_USER_PROXY" ] && [ -f ./proxy/x509_proxy ]; then \
+            export X509_USER_PROXY="$PWD/proxy/x509_proxy"; \
+        fi && \
+        set -u && \
+        if python -c "import onnxruntime" >/dev/null 2>&1 && \
+           PYTHONPATH=$PWD python -m src.classifier.eval_onnx \
+               --eval-wf {input.eval_wf} --common {input.common} \
+               --template "{params.template_str}" --threads {threads} \
+               2>&1 | tee -a {log}; then \
+            touch {output.flag}; \
+            exit 0; \
+        fi && \
+        """ + EVAL_SHELL
+
 if not EVAL_SPLITS:
 
     rule evaluate:
@@ -418,7 +438,7 @@ if not EVAL_SPLITS:
             flag = "{model_dir}/evaluate.done",
         log:
             "{model_dir}/evaluate.log",
-        container: CLASSIFIER
+        container: ANALYSIS_CONTAINER if EVAL_ONNX else CLASSIFIER
         resources:
             runtime         = config.get("eval_runtime", 480),
             mem_mb          = config.get("eval_mem", default_gpu_mem),
@@ -432,7 +452,7 @@ if not EVAL_SPLITS:
             classifier_config_paths = CLASSIFIER_CONFIG_PATHS,
             template_str            = _get_eval_template,
         shell:
-            EVAL_SHELL
+            EVAL_ONNX_SHELL if EVAL_ONNX else EVAL_SHELL
 
 else:
 

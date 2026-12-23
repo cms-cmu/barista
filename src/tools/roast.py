@@ -2483,14 +2483,50 @@ def _nautilus_bootstrap_block(r: dict, ckpt: str, ref: str) -> str:
     return "\n".join(lines)
 
 
-def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args, resume: bool, targets: str = "", host: str = "") -> None:
+def _parse_subsample_spec(spec: str) -> list[int]:
+    """Parse a subsample slice spec like '0-7', '8-15', '0,2,4', '0-3,8-11' into sorted ints."""
+    indices: set[int] = set()
+    tokens = [t.strip() for t in re.split(r"[\s,]+", str(spec or "").strip()) if t.strip()]
+    if not tokens:
+        raise ValueError(f"Empty --subsamples spec: {spec!r}")
+    for tok in tokens:
+        if "-" in tok:
+            parts = tok.split("-")
+            if len(parts) != 2 or not parts[0].isdigit() or not parts[1].isdigit():
+                raise ValueError(f"Invalid --subsamples range {tok!r} in {spec!r}")
+            lo, hi = int(parts[0]), int(parts[1])
+            if hi < lo:
+                raise ValueError(f"Descending --subsamples range {tok!r} in {spec!r}")
+            indices.update(range(lo, hi + 1))
+        elif tok.isdigit():
+            indices.add(int(tok))
+        else:
+            raise ValueError(f"Invalid --subsamples token {tok!r} in {spec!r}")
+    return sorted(indices)
+
+
+def _subsample_slug(indices: list[int]) -> str:
+    """Short RFC-1123-safe slug for a subsample index list, e.g. [0..7] -> '0-7'."""
+    if not indices:
+        return "empty"
+    if indices == list(range(indices[0], indices[-1] + 1)):
+        return f"{indices[0]}-{indices[-1]}"
+    return "s" + hashlib.sha256(",".join(map(str, indices)).encode()).hexdigest()[:6]
+
+
+def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args, resume: bool, targets: str = "", host: str = "", shard_tag: str = "", shard_indices: list[int] | None = None) -> None:
     host = host or step["host"]
     hc = host_cfg(cfg, host)
     ns = hc.get("namespace", "cms-cmu")
     ctx = hc.get("context", "")
     profile = hc.get("profile", f"software/snakemake/profiles/{host}")
     user = hc.get("user", getpass.getuser())
-    jname = _k8s_job_name(r, step)
+    base_jname = _k8s_job_name(r, step)
+    if shard_tag:
+        clean_shard = re.sub(r"[^a-z0-9-]", "-", shard_tag.lower()).strip("-")
+        jname = f"{base_jname[:max(1, 62 - len(clean_shard))]}-{clean_shard}"[:63].strip("-")
+    else:
+        jname = base_jname
     ref = hc.get("reference", f"/workspace/users/{user}/barista")
     render_only = bool(getattr(args, "render_only", False))
     if not render_only:
@@ -2681,7 +2717,8 @@ def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args
                   claimName: cms-cmu-storage
     """)
 
-    manifest_path = roast_dir(r["id"]) / f"job_{name}.yaml"
+    manifest_name = f"job_{name}_{shard_tag}.yaml" if shard_tag else f"job_{name}.yaml"
+    manifest_path = roast_dir(r["id"]) / manifest_name
     manifest_path.write_text(manifest)
 
     cfg_sha = sha256_file(roast_dir(r["id"]) / "config.yml")
@@ -2707,12 +2744,18 @@ def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args
             sh(k8s_cmd("cp", str(roast_dir(r["id"]) / "config.yml"),
                        f"{ns}/storage-helper:{ckpt}/roasts/{r['id']}/config.yml", context=ctx), check=False)
 
-    step.setdefault("runs", []).append({
+    run_rec = {
         "ts": now(), "cores": cores, "extra": args.extra or "",
         "targets": targets or "", "dry_run": bool(args.dry_run),
         "test": bool(args.test), "resume": resume,
-        "job_name": jname, "namespace": ns, "config_sha256": cfg_sha[:12]
-    })
+        "job_name": jname, "namespace": ns, "host": host, "config_sha256": cfg_sha[:12],
+    }
+    if shard_tag:
+        run_rec["shard"] = shard_tag
+    if shard_indices is not None:
+        run_rec["subsamples"] = shard_indices
+        step.setdefault("shards", {})[shard_tag] = run_rec
+    step.setdefault("runs", []).append(run_rec)
     log_event(r, "resume" if resume else "submit", step=name, host=host)
     save_roast(r)
     if render_only:
@@ -2815,8 +2858,17 @@ def _submit(args, resume: bool) -> None:
     r = load_roast(args.id)
     target_step = args.step
 
+    subsamples_spec = getattr(args, "subsamples", None)
+    shard_indices: list[int] | None = None
+    shard_tag = ""
+    if subsamples_spec:
+        try:
+            shard_indices = _parse_subsample_spec(subsamples_spec)
+        except ValueError as e:
+            die(str(e))
+
     # If user requests step C or BKG_C, check if GPU training is already exit 0 and C4 needs to run
-    if target_step in ("C", "BKG_C") and not getattr(args, "render_only", False):
+    if target_step in ("C", "BKG_C") and not getattr(args, "render_only", False) and not shard_indices:
         c_step = next((s for s in r.get("steps", []) if s["name"] == target_step), None)
         c4_name = "C4" if target_step == "C" else "BKG_C4"
         c4_step = next((s for s in r.get("steps", []) if s["name"] == c4_name), None)
@@ -2865,7 +2917,9 @@ def _submit(args, resume: bool) -> None:
                 where = new or "each step's own host"
                 info(f"classifier {what} of {r['id']} now run on {where}")
     step = find_step(r, target_step)
-    host = step["host"]
+    host = getattr(args, "host", None) or step["host"]
+    if shard_indices is not None:
+        shard_tag = f"{host}_{_subsample_slug(shard_indices)}"
     hc = host_cfg(cfg, host)
     if (r.get("train_on") or r.get("eval_on")) and host in K8S_HOSTS:
         die(f"--train-on/--eval-on {r.get('train_on') or r.get('eval_on')} need a driver that can reach ORCHARD "
@@ -2912,6 +2966,9 @@ def _submit(args, resume: bool) -> None:
             break
     user_extra = extra or ""
     parts = [extra or ""]
+    if shard_indices is not None:
+        idx_str = " ".join(str(i) for i in shard_indices)
+        parts.append(f'--config subsample_indices="{idx_str}" pilot_gate=false')
     if args.test:
         parts.append("--config test=true")             # workflows' small-slice mode (local execution, few files)
         # Keep test outputs out of the real output_path, otherwise snakemake later sees the
@@ -2928,7 +2985,7 @@ def _submit(args, resume: bool) -> None:
     args.extra = " ".join(x for x in parts if x).strip()
 
     if host in K8S_HOSTS:
-        _submit_nautilus(cfg, r, step, ckpt, cores, args, resume, targets or "", host=host)
+        _submit_nautilus(cfg, r, step, ckpt, cores, args, resume, targets or "", host=host, shard_tag=shard_tag, shard_indices=shard_indices)
         return
 
     if host == "cmslpc":
@@ -3007,10 +3064,16 @@ def _submit(args, resume: bool) -> None:
         info("captured config.yml changed since `new`; recording the new sha256")
         r["config"]["sha256"] = cfg_sha
         log_event(r, "config-edited", sha256=cfg_sha[:12])
-    step.setdefault("runs", []).append({"ts": now(), "cores": cores, "extra": args.extra or "", "user_extra": user_extra,
-                                        "targets": targets or "",
-                                        "dry_run": bool(args.dry_run), "test": bool(args.test), "resume": resume,
-                                        "window": window, "ssh": target, "config_sha256": cfg_sha[:12]})
+    run_rec = {"ts": now(), "cores": cores, "extra": args.extra or "", "user_extra": user_extra,
+               "targets": targets or "",
+               "dry_run": bool(args.dry_run), "test": bool(args.test), "resume": resume,
+               "window": window, "ssh": target, "host": host, "config_sha256": cfg_sha[:12]}
+    if shard_tag:
+        run_rec["shard"] = shard_tag
+    if shard_indices is not None:
+        run_rec["subsamples"] = shard_indices
+        step.setdefault("shards", {})[shard_tag] = run_rec
+    step.setdefault("runs", []).append(run_rec)
     log_event(r, "resume" if resume else "submit", step=step["name"], host=host)
     save_roast(r)
     info(f"attach: ssh -t {target} {tmux} attach -t {session}    |    {TOOL} status {r['id']}")
@@ -6636,6 +6699,8 @@ def main(argv=None) -> None:
                           ("resume", cmd_resume, "relaunch a step with --unlock and --rerun-incomplete")):
         s = sub.add_parser(name, help=hlp)
         s.add_argument("id"); s.add_argument("--step", required=True)
+        s.add_argument("--host", help="override target host for this run (used with --subsamples to shard BKG_C across falcon/nautilus/gcp)")
+        s.add_argument("--subsamples", help="subsample slice to run (e.g. '0-7', '8-15', '0,2,4'); sets subsample_indices and pilot_gate=false")
         s.add_argument("--cores", type=int); s.add_argument("--extra", help="extra snakemake args, quoted (e.g. --extra=\"--resources gres=mps:25\")")
         s.add_argument("--targets", help="snakemake targets (rules or files) for this run, quoted if several, e.g. "
                                          "--targets all_M1; placed before the options (a target in --extra would "

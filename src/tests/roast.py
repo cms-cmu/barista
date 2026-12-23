@@ -2830,6 +2830,60 @@ class TestAllOnNautilusAndK8sPublishArchive(unittest.TestCase):
             self.assertTrue(any("root://cmseos.fnal.gov" in c[3] for c in copy_calls if c[1] == "archive"))
 
 
+class TestBkgCSharding(unittest.TestCase):
+    def test_parse_subsample_spec(self):
+        self.assertEqual(roast._parse_subsample_spec("0-7"), list(range(8)))
+        self.assertEqual(roast._parse_subsample_spec("8-15"), list(range(8, 16)))
+        self.assertEqual(roast._parse_subsample_spec("0,2,4"), [0, 2, 4])
+        self.assertEqual(roast._parse_subsample_spec("0-2, 5, 10-11"), [0, 1, 2, 5, 10, 11])
+        self.assertEqual(roast._parse_subsample_spec("3 1 2 1"), [1, 2, 3])
+        with self.assertRaises(ValueError):
+            roast._parse_subsample_spec("")
+        with self.assertRaises(ValueError):
+            roast._parse_subsample_spec("7-3")
+        with self.assertRaises(ValueError):
+            roast._parse_subsample_spec("abc")
+
+    def test_subsample_slug(self):
+        self.assertEqual(roast._subsample_slug(list(range(8))), "0-7")
+        self.assertEqual(roast._subsample_slug(list(range(8, 16))), "8-15")
+        self.assertTrue(roast._subsample_slug([0, 2, 4]).startswith("s"))
+
+    def test_nautilus_shard_manifest_names_do_not_collide(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rdir = Path(tmp) / FAKE_ID
+            rdir.mkdir()
+            (rdir / "config.yml").write_text("label: citest\n")
+            r = fake_roast(host="falcon", step_name="BKG_C")
+            r["hosts"] = {
+                "nautilus": {"checkout": "/workspace/prod/citest"},
+                "gcp": {"checkout": "/workspace/prod/citest"},
+            }
+            step = r["steps"][0]
+            step["host"] = "nautilus"
+            step["snakefile"] = "coffea4bees/workflows/Snakefile_bkg_syst_C.smk"
+            args = argparse.Namespace(
+                extra='--config subsample_indices="0 1 2 3 4 5 6 7" pilot_gate=false',
+                dry_run=False, test=False, render_only=True,
+            )
+            cfg = copy.deepcopy(CFG)
+            cfg["hosts"]["nautilus"] = {"namespace": "cms-cmu", "profile": "software/snakemake/profiles/nautilus"}
+            cfg["hosts"]["gcp"] = {"namespace": "cms-cmu", "profile": "software/snakemake/profiles/gcp"}
+            with patch.object(roast, "roast_dir", return_value=rdir), \
+                 patch.object(roast, "save_roast"), \
+                 patch.object(roast, "info"):
+                roast._submit_nautilus(cfg, r, step, "/workspace/prod/citest", 4, args, False,
+                                       host="nautilus", shard_tag="nautilus_0-7", shard_indices=list(range(8)))
+                roast._submit_nautilus(cfg, r, step, "/workspace/prod/citest", 4, args, False,
+                                       host="gcp", shard_tag="gcp_8-15", shard_indices=list(range(8, 16)))
+            self.assertTrue((rdir / "job_BKG_C_nautilus_0-7.yaml").is_file())
+            self.assertTrue((rdir / "job_BKG_C_gcp_8-15.yaml").is_file())
+            self.assertIn("nautilus_0-7", step["shards"])
+            self.assertIn("gcp_8-15", step["shards"])
+            self.assertEqual(step["shards"]["nautilus_0-7"]["subsamples"], list(range(8)))
+            self.assertEqual(step["shards"]["gcp_8-15"]["subsamples"], list(range(8, 16)))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 
