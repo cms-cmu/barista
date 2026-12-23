@@ -393,14 +393,6 @@ EVAL_SHELL = """
             export X509_USER_PROXY="$PWD/proxy/x509_proxy"; \
         fi && \
         set -u && \
-        if [ "{params.use_onnx}" = "1" ] && python -c "import onnxruntime" >/dev/null 2>&1 && \
-           PYTHONPATH=$PWD python -m src.classifier.eval_onnx \
-               --eval-wf {input.eval_wf} --common {input.common} \
-               --template "{params.template_str}" --threads {threads} \
-               2>&1 | tee -a {log}; then \
-            touch {output.flag}; \
-            exit 0; \
-        fi && \
         TMP_BASE="${{SLURM_TMPDIR:-${{LOCAL:-${{_CONDOR_SCRATCH_DIR:-${{TMPDIR:-/tmp}}}}}}}}" && \
         if [ ! -d "$TMP_BASE" ] || [ ! -w "$TMP_BASE" ]; then TMP_BASE="${{TMPDIR:-/tmp}}"; fi && \
         SCRATCH_DIR=$(mktemp -d -p "$TMP_BASE" eval_scratch_XXXXXX) && \
@@ -415,6 +407,24 @@ EVAL_SHELL = """
         test ${{PIPESTATUS[0]}} -eq 0
         touch {output.flag}
         """
+
+EVAL_ONNX_SHELL = """
+        {params.init} && \
+        mkdir -p $(dirname {output.flag}) $(dirname {log}) && \
+        set +u && \
+        if [ -z "$X509_USER_PROXY" ] && [ -f ./proxy/x509_proxy ]; then \
+            export X509_USER_PROXY="$PWD/proxy/x509_proxy"; \
+        fi && \
+        set -u && \
+        if python -c "import onnxruntime" >/dev/null 2>&1 && \
+           PYTHONPATH=$PWD python -m src.classifier.eval_onnx \
+               --eval-wf {input.eval_wf} --common {input.common} \
+               --template "{params.template_str}" --threads {threads} \
+               2>&1 | tee -a {log}; then \
+            touch {output.flag}; \
+            exit 0; \
+        fi && \
+        """ + EVAL_SHELL
 
 if not EVAL_SPLITS:
 
@@ -441,9 +451,8 @@ if not EVAL_SPLITS:
             init                    = INIT,
             classifier_config_paths = CLASSIFIER_CONFIG_PATHS,
             template_str            = _get_eval_template,
-            use_onnx                = "1" if EVAL_ONNX else "0",
         shell:
-            EVAL_SHELL
+            EVAL_ONNX_SHELL if EVAL_ONNX else EVAL_SHELL
 
 else:
 
@@ -498,7 +507,6 @@ else:
             init                    = INIT,
             classifier_config_paths = CLASSIFIER_CONFIG_PATHS,
             template_str            = _get_eval_template,
-            use_onnx                = "0",
         shell:
             EVAL_SHELL
 
