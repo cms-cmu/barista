@@ -414,6 +414,14 @@ def build_k8s_job_yaml(job_name, jobscript_content, gpus=1, cpus=4, mem_gb=24, l
             or resources.get("gpu_blacklist")
             or os.environ.get("NAUTILUS_GPU_BLACKLIST")
         )
+        gpu_pool = str(
+            config.get("gpu_pool")
+            or config.get("nautilus_gpu_pool")
+            or resources.get("gpu_pool")
+            or os.environ.get("GCP_GPU_POOL")
+            or os.environ.get("NAUTILUS_GPU_POOL")
+            or ""
+        ).strip()
 
         # Fallback: inspect running snakemake process commandline if not set via job properties or env
         if not whitelist or not blacklist:
@@ -471,6 +479,14 @@ def build_k8s_job_yaml(job_name, jobscript_content, gpus=1, cpus=4, mem_gb=24, l
                 values:
 {not_in_lines}"""
 
+        pool_section = ""
+        if gpu_pool:
+            pool_section = f"""              - key: cloud.google.com/gke-nodepool
+                operator: In
+                values:
+                - {gpu_pool}
+"""
+
         affinity_block = f"""      affinity:
         nodeAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
@@ -515,7 +531,7 @@ def build_k8s_job_yaml(job_name, jobscript_content, gpus=1, cpus=4, mem_gb=24, l
                 - cph-dgx-node7.humboldt.edu
                 - cph-dgx-node8.humboldt.edu
                 - cph-dgx-node9.humboldt.edu
-{blacklist_section}              - key: nvidia.com/gpu.product
+{blacklist_section}{pool_section}              - key: nvidia.com/gpu.product
                 operator: In
                 values:
 {required_lines}"""
@@ -540,6 +556,9 @@ def build_k8s_job_yaml(job_name, jobscript_content, gpus=1, cpus=4, mem_gb=24, l
         operator: Exists
       - effect: NoSchedule
         key: nvidia.com/gpu
+        operator: Exists
+      - effect: NoSchedule
+        key: cloud.google.com/gke-spot
         operator: Exists
 """
 
@@ -575,6 +594,9 @@ def build_k8s_job_yaml(job_name, jobscript_content, gpus=1, cpus=4, mem_gb=24, l
                 ln -sf "$PY_BIN" /opt/conda/envs/snakemake/bin/python3 2>/dev/null || true
             fi"""
 
+    job_ttl = str(config.get("k8s_job_ttl") or os.environ.get("NAUTILUS_JOB_TTL") or "").strip()
+    ttl_block = f"  ttlSecondsAfterFinished: {int(job_ttl)}\n" if job_ttl.isdigit() else ""
+
     manifest = f"""apiVersion: batch/v1
 kind: Job
 metadata:
@@ -582,7 +604,7 @@ metadata:
   namespace: {NAMESPACE}{labels_section}
 spec:
   backoffLimit: 0
-  template:{template_labels_section}
+{ttl_block}  template:{template_labels_section}
     spec:
       restartPolicy: Never
 {tolerations_block}{affinity_block}      containers:
