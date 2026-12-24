@@ -2589,6 +2589,11 @@ def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args
         eval_mem_gb = hc.get("eval_mem_gb")
     if eval_mem_gb:
         extra_env_lines.append(f"                  export NAUTILUS_EVAL_MEM_GB={int(eval_mem_gb)}")
+    gpu_pool = str(cfg.get("gpu_pool") or hc.get("gpu_pool") or "").strip()
+    if gpu_pool:
+        extra_env_lines.append(f"                  export GCP_GPU_POOL={shlex.quote(gpu_pool)}")
+    if host == "gcp":
+        extra_env_lines.append("                  export NAUTILUS_JOB_TTL=86400")
     extra_env_block = "\n".join(extra_env_lines)
 
     # RFC 1123 / Kubernetes label value must be at most 63 chars
@@ -2609,8 +2614,18 @@ def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args
                         - k8s-chase-ci-03.calit2.optiputer.net
 """
 
-    orch_image = hc.get("image") or "docker.io/snakemake/snakemake:v9.27.0"
-    if hc.get("image"):
+    elif host == "gcp":
+        affinity_yaml = """\
+              nodeSelector:
+                cloud.google.com/gke-nodepool: default-pool
+"""
+
+    orch_image = (
+        hc.get("orchestrator_image")
+        or ("docker.io/snakemake/snakemake:v9.27.0" if host == "gcp" else hc.get("image"))
+        or "docker.io/snakemake/snakemake:v9.27.0"
+    )
+    if orch_image != "docker.io/snakemake/snakemake:v9.27.0":
         orch_setup = (
             "                  source /entrypoint.sh 2>/dev/null || true\n"
             "                  if ! command -v snakemake >/dev/null 2>&1 || ! python3 -c \"import snakemake_executor_plugin_cluster_generic\" >/dev/null 2>&1; then\n"
@@ -2621,6 +2636,8 @@ def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args
         orch_setup = "                  pip install --no-cache-dir --quiet snakemake-executor-plugin-cluster-generic fsspec fsspec-xrootd"
 
     bootstrap_block = _nautilus_bootstrap_block(r, ckpt, ref)
+    req_cpu = "1" if host == "gcp" else "2"
+    ttl_yaml = "          ttlSecondsAfterFinished: 86400\n" if host == "gcp" else ""
 
     # 2. Build Job manifest
     manifest = textwrap.dedent(f"""\
@@ -2635,7 +2652,7 @@ def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args
             app: "roast-runner"
         spec:
           backoffLimit: 3
-          template:
+{ttl_yaml}          template:
             metadata:
               labels:
                 roast: "{roast_label}"
@@ -2706,7 +2723,7 @@ def _submit_nautilus(cfg: dict, r: dict, step: dict, ckpt: str, cores: int, args
                     cpu: "2"
                     memory: "4Gi"
                   requests:
-                    cpu: "2"
+                    cpu: "{req_cpu}"
                     memory: "4Gi"
                 volumeMounts:
                 - mountPath: /workspace
