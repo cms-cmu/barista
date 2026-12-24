@@ -2,6 +2,12 @@
 # GPU rules (train, evaluate, or any rule with gres/gpus) are submitted as Kubernetes Jobs
 # to GKE using the in-cluster RWX NFS volume (cms-cmu-storage) and the Artifact Registry image.
 # All other rules execute locally on the orchestrator/submit machine.
+# Optional GPU node pool selector (unset = default scheduling):
+#   - spot-a100-pool (fastest turnaround, ~2x faster/epoch)
+#   - spot-l4-pool   (lowest cost, ~2x cheaper per run; note train.cpu=10
+#                     needs g2-standard-12+, or lower cpu for g2-standard-8)
+# Set via --config gpu_pool=<pool>, rule resources: gpu_pool="<pool>",
+# or env var GCP_GPU_POOL=<pool>.
 executor: cluster-generic
 cluster-generic-submit-cmd: "python software/kubernetes/nautilus_submit.py"
 cluster-generic-status-cmd: "python software/kubernetes/nautilus_status.py"
