@@ -375,8 +375,9 @@ if __name__ == '__main__':
         CMS.SetLumi("")
         CMS.SetEnergy("13")
         CMS.ResetAdditionalInfo()
+        _clf_label = "SvB" if ("_SvB/" in args.input_file or "_SvB_" in args.input_file or args.input_file.endswith("_SvB")) and "SvB_MA" not in args.input_file else "SvB MA"
         nominal_can = CMS.cmsDiCanvas('nominal_can',0,xmax,0.1,ymax,0.9,1.1,
-                                    f"SvB MA Classifier Regressed P(Signal) | P({args.channel}) is largest",
+                                    f"{_clf_label} Classifier Regressed P(Signal) | P({args.channel}) is largest",
                                     "Events", 'Data/Pred.',
                                     square=CMS.kSquare, extraSpace=0.05, iPos=iPos)
         nominal_can.cd(1)
