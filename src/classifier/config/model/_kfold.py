@@ -202,6 +202,16 @@ class KFoldEval(ABC, Model):
         action="store_true",
         help="disable single-pass k-fold evaluation and run one evaluator per fold",
     )
+    argparser.add_argument(
+        "--no-std",
+        action="store_true",
+        help="do not compute the k-fold spread of the outputs listed in std_outputs (saves k-1 extra forward passes per event)",
+    )
+
+    # {output branch: name of the branch holding its per-event spread over the k fold models}.
+    # Computed by the single-pass evaluator (multi_initializer), which then evaluates every fold model
+    # on every event; set by the analysis model config, empty = no spread.
+    std_outputs: dict[str, str] = {}
 
     @abstractmethod
     def initializer(
@@ -213,6 +223,8 @@ class KFoldEval(ABC, Model):
 
         models = []
         metadatas = _find_models(self.opts.models, self.opts.no_kfold)
+        std_outputs = {} if self.opts.no_std else dict(self.std_outputs)
+        std_skipped = False
         if (
             not self.opts.no_single_pass
             and len(metadatas) > 1
@@ -230,19 +242,28 @@ class KFoldEval(ABC, Model):
                     kw = {"kfolds": kfolds}
                     if seed_key is not None:
                         kw["seed"] = grp[0].get("seed")
+                    if std_outputs:
+                        kw["std_outputs"] = std_outputs
                     models.append(
                         self.multi_initializer(
                             [(m["model"], m["splitter"]) for m in grp], **kw
                         ).eval
                     )
                 else:
+                    std_skipped = True
                     models.append(self.initializer(**grp[0]).eval)
             logging.info(
                 f"Single-pass k-fold evaluation: grouped {len(metadatas)} models into {len(models)} pass(es)."
             )
         else:
+            std_skipped = bool(metadatas)
             for metadata in metadatas:
                 models.append(self.initializer(**metadata).eval)
+        if std_outputs and std_skipped:
+            logging.warning(
+                f"The k-fold spread {pretty_repr(std_outputs)} is only computed by the single-pass "
+                "evaluator over >= 2 fold models; it is NOT written for this evaluation."
+            )
         if metadatas:
             logging.info(
                 "The following models will be evaluated:",

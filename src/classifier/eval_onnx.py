@@ -192,6 +192,22 @@ def compute_fvt_outputs(
     return out
 
 
+def kfold_std(values: npt.NDArray) -> npt.NDArray[np.float32]:
+    """Per-event spread of k network outputs: sample std (ddof=1) over axis 0 of ``values`` [k, n].
+
+    NumPy twin of ``src.classifier.ml.models.HCR.kfold_std``: NaN outputs of a network are ignored and
+    the result is NaN where fewer than two values are finite.
+    """
+    values = np.asarray(values, dtype=np.float64)
+    finite = np.isfinite(values)
+    n = finite.sum(axis=0)
+    mean = np.where(finite, values, 0.0).sum(axis=0) / np.maximum(n, 1)
+    sq = np.where(finite, (values - mean) ** 2, 0.0).sum(axis=0)
+    std = np.sqrt(sq / np.maximum(n - 1, 1))
+    std[n < 2] = np.nan
+    return std.astype(np.float32)
+
+
 class CoReNetOnnxEvaluator:
     """K-fold CoReNet ONNX Runtime CPU evaluator for flat ROOT/friend-tree batches."""
 
@@ -323,29 +339,40 @@ class CoReNetOnnxEvaluator:
         event_ids: npt.NDArray[np.uint64],
         year: str,
         model_type: str = "FvT",
+        fvt_std: bool = True,
     ) -> dict[str, npt.NDArray[np.float32]]:
+        """Outputs of the validation-fold model(s) of each event. For FvT with ``fvt_std`` and >= 2
+        folds, every fold model is also run on every event and ``std`` is the per-event spread
+        (``kfold_std``) of FvT over the folds, as ``HCR.FvT.baseline.Eval`` (``std_outputs``)."""
         n = len(event_ids)
+        with_std = fvt_std and model_type == "FvT" and len(self.sessions) > 1
         n_classes = len(self.classes)
         n_views = len(self.views) if self.views else 0
         if n == 0:
             c_empty = np.zeros((0, n_classes), dtype=np.float32)
             q_empty = np.zeros((0, n_views), dtype=np.float32) if n_views else None
-            return compute_fvt_outputs(c_empty, q_empty, self.classes, self.views, model_type)
+            out = compute_fvt_outputs(c_empty, q_empty, self.classes, self.views, model_type)
+            if with_std:
+                out["std"] = np.zeros(0, dtype=np.float32)
+            return out
 
         feeds = self._build_feeds_from_hcr_arrays(arrays, year)
         c_accum = np.zeros((n, n_classes), dtype=np.float32)
         q_accum = np.zeros((n, n_views), dtype=np.float32) if n_views else None
         counts = np.zeros(n, dtype=np.int32)
+        fvt_per_fold: list[npt.NDArray[np.float32]] = []
+        every_event = np.ones(n, dtype=bool)
 
         for sess, meta, fold_mask_fn, reindex in zip(
             self.sessions, self.metas, self.folds, self.reindexes
         ):
             mask = fold_mask_fn(event_ids)
-            if not np.any(mask):
+            rows = every_event if with_std else mask
+            if not np.any(rows):
                 continue
             feed_names = [i.name for i in sess.get_inputs()]
             ort_feeds = {
-                k: np.ascontiguousarray(feeds[k][mask]) for k in feed_names if k in feeds
+                k: np.ascontiguousarray(feeds[k][rows]) for k in feed_names if k in feeds
             }
             out_names = meta["outputs"]
             raw_outputs = sess.run(out_names, ort_feeds)
@@ -354,12 +381,21 @@ class CoReNetOnnxEvaluator:
             c_prob = np.asarray(out_map["class_probabilities"], dtype=np.float32)
             if reindex is not None:
                 c_prob = c_prob[:, reindex]
-            c_accum[mask] += c_prob
-
+            q_prob = None
             if q_accum is not None:
                 view_key = next((k for k in out_names if k.startswith("views_")), None)
                 if view_key is not None:
-                    q_accum[mask] += np.asarray(out_map[view_key], dtype=np.float32)
+                    q_prob = np.asarray(out_map[view_key], dtype=np.float32)
+            if with_std:
+                fvt_per_fold.append(
+                    compute_fvt_outputs(c_prob, None, self.classes, None, model_type)["FvT"]
+                )
+                c_prob = c_prob[mask]
+                q_prob = None if q_prob is None else q_prob[mask]
+
+            c_accum[mask] += c_prob
+            if q_prob is not None:
+                q_accum[mask] += q_prob
 
             counts[mask] += 1
 
@@ -373,7 +409,10 @@ class CoReNetOnnxEvaluator:
             q_score = q_accum / denom
             if np.any(zero_mask):
                 q_score[zero_mask] = np.nan
-        return compute_fvt_outputs(c_score, q_score, self.classes, self.views, model_type)
+        out = compute_fvt_outputs(c_score, q_score, self.classes, self.views, model_type)
+        if with_std:
+            out["std"] = kfold_std(np.stack(fvt_per_fold))
+        return out
 
 
 def _list_data_files(
@@ -450,6 +489,7 @@ def eval_corenet_onnx_friends(
     eras: dict[str, list[str]] | None = None,
     files_override: list[tuple[str, str]] | None = None,
     io_workers: int = 1,
+    fvt_std: bool = True,
 ) -> dict[str, Any]:
     """Evaluate a CoReNet ONNX k-fold ensemble over collision data and write Friend trees."""
     t0 = time.perf_counter()
@@ -534,7 +574,9 @@ def eval_corenet_onnx_friends(
             n_sub = len(sub_event_ids)
             t_i = time.perf_counter()
             if n_sub <= batch_size:
-                preds = evaluator.evaluate_arrays(arrays, sub_event_ids, yr, model_type=model_type)
+                preds = evaluator.evaluate_arrays(
+                    arrays, sub_event_ids, yr, model_type=model_type, fvt_std=fvt_std
+                )
             else:
                 parts: list[dict[str, np.ndarray]] = []
                 for b0 in range(0, n_sub, batch_size):
@@ -542,7 +584,7 @@ def eval_corenet_onnx_friends(
                     sub_arr = {k: v[b0:b1] for k, v in arrays.items()}
                     parts.append(
                         evaluator.evaluate_arrays(
-                            sub_arr, sub_event_ids[b0:b1], yr, model_type=model_type
+                            sub_arr, sub_event_ids[b0:b1], yr, model_type=model_type, fvt_std=fvt_std
                         )
                     )
                 preds = {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
@@ -720,11 +762,14 @@ def _opts_from_wf(
     model_result = None
     model_name = "Final"
     mod_name_hint = ""
+    fvt_std = True
     for mod in wf.get("model") or []:
         mod_name_hint = str(mod.get("module", ""))
         opts = mod.get("option") or []
         for idx, opt in enumerate(opts):
             s = str(opt).strip()
+            if s == "--no-std":
+                fvt_std = False
             if s.startswith("--models"):
                 # Either "--models Final path" or ["--models", "Final", "path"]
                 parts = s.split()
@@ -776,6 +821,7 @@ def _opts_from_wf(
         "years": years,
         "eras": eras,
         "data_source": data_source,
+        "fvt_std": fvt_std,
     }
 
 
@@ -796,6 +842,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--io-workers", type=int, default=1, help="Concurrent file workers")
     parser.add_argument("--test-files", type=int, default=None)
     parser.add_argument("--years", nargs="*", default=None)
+    parser.add_argument(
+        "--no-std", action="store_true", help="FvT: do not compute the k-fold spread branch 'std'"
+    )
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -817,6 +866,7 @@ def main(argv: list[str] | None = None) -> int:
             years=args.years or wf_opts["years"],
             eras=wf_opts["eras"],
             io_workers=args.io_workers,
+            fvt_std=wf_opts["fvt_std"] and not args.no_std,
         )
         return 0
 
@@ -836,6 +886,7 @@ def main(argv: list[str] | None = None) -> int:
         test_files=args.test_files,
         years=args.years,
         io_workers=args.io_workers,
+        fvt_std=not args.no_std,
     )
     return 0
 

@@ -1028,17 +1028,70 @@ class HCREvaluation(Evaluation):
         )
 
 
-class HCRMultiModelEval(Model):
-    """Single-pass evaluator that runs all k-fold models on one EOS read per batch."""
+def kfold_std(values: Tensor) -> Tensor:
+    """Per-event spread of k network outputs: sample std (ddof=1) over dim 0 of ``values`` [k, n].
 
-    def __init__(self, device: tt.Device, models: list[HCRModelEval]):
+    NaN outputs of a network are ignored; the result is NaN where fewer than two values are finite.
+    """
+    values = values.to(torch.float64)
+    finite = torch.isfinite(values)
+    n = finite.sum(dim=0)
+    zeros = torch.zeros_like(values)
+    mean = torch.where(finite, values, zeros).sum(dim=0) / n.clamp(min=1)
+    sq = torch.where(finite, (values - mean) ** 2, zeros).sum(dim=0)
+    std = torch.sqrt(sq / (n - 1).clamp(min=1))
+    std[n < 2] = float("nan")
+    return std.to(torch.float32)
+
+
+class HCRMultiModelEval(Model):
+    """Single-pass evaluator that runs all k-fold models on one EOS read per batch.
+
+    Each event gets the outputs of the model(s) whose validation fold contains it (averaged if
+    several). With ``std_outputs`` ({output: name}), every model is also evaluated on every event and
+    ``name`` holds the per-event spread (``kfold_std``) of ``output`` over the k models.
+    """
+
+    def __init__(
+        self,
+        device: tt.Device,
+        models: list[HCRModelEval],
+        std_outputs: dict[str, str] = None,
+    ):
         self._device = device
         self._models = models
         self._nn = torch.nn.ModuleList([m.nn for m in models])
+        self._std_outputs = dict(std_outputs or {})
 
     @property
     def nn(self):
         return self._nn
+
+    def _forward(
+        self,
+        model_eval: HCRModelEval,
+        batch: BatchType,
+        selection: Tensor,
+        gpu_inputs: list[Tensor] | None,
+    ) -> BatchType:
+        if model_eval._corenet is not None:
+            return model_eval._evaluate_corenet(batch, selection)
+        sel_gpu = selection.to(self._device, non_blocking=True)
+        # Clone sliced inputs because HCR.dataPrep mutates CanJet/NotCanJet in-place
+        sub_inputs = [t[sel_gpu].clone() for t in gpu_inputs]
+        with _amp_autocast(self._device):
+            c, q = model_eval._nn(*sub_inputs)
+        c, q = c.float(), q.float()
+        c_prob = F.softmax(c, dim=1).cpu()
+        q_prob = F.softmax(q, dim=1).cpu()
+        output = {
+            "q_1234": q_prob[:, 0],
+            "q_1324": q_prob[:, 1],
+            "q_1423": q_prob[:, 2],
+        }
+        for i, label in enumerate(model_eval._classes):
+            output[f"p_{label}"] = c_prob[:, i]
+        return map_batch(model_eval._mapping, output)
 
     def evaluate(self, batch: BatchType) -> BatchType:
         n = len(next(iter(batch.values())))
@@ -1053,31 +1106,24 @@ class HCRMultiModelEval(Model):
         )
         accum: dict[str, torch.Tensor] = {}
         counts = torch.zeros(n, dtype=torch.int32)
+        spread: dict[str, list[Tensor]] = {name: [] for name in self._std_outputs.values()}
+        every_event = torch.ones(n, dtype=torch.bool)
 
         for model_eval in self._models:
             selection = model_eval._splitter.split(batch)[SplitterKeys.validation]
-            if not torch.any(selection):
-                continue
-            if model_eval._corenet is not None:
-                mapped = model_eval._evaluate_corenet(batch, selection)
+            if self._std_outputs:
+                mapped_all = self._forward(model_eval, batch, every_event, gpu_inputs)
+                for output, name in self._std_outputs.items():
+                    spread[name].append(mapped_all[output].float())
+                if not torch.any(selection):
+                    continue
+                sel_cpu = selection.cpu()
+                mapped = {k: v[sel_cpu] for k, v in mapped_all.items()}
             else:
-                sel_gpu = selection.to(self._device, non_blocking=True)
-                # Clone sliced inputs because HCR.dataPrep mutates CanJet/NotCanJet in-place
-                sub_inputs = [t[sel_gpu].clone() for t in gpu_inputs]
-                with _amp_autocast(self._device):
-                    c, q = model_eval._nn(*sub_inputs)
-                c, q = c.float(), q.float()
-                c_prob = F.softmax(c, dim=1).cpu()
-                q_prob = F.softmax(q, dim=1).cpu()
-                output = {
-                    "q_1234": q_prob[:, 0],
-                    "q_1324": q_prob[:, 1],
-                    "q_1423": q_prob[:, 2],
-                }
-                for i, label in enumerate(model_eval._classes):
-                    output[f"p_{label}"] = c_prob[:, i]
-                mapped = map_batch(model_eval._mapping, output)
-            sel_cpu = selection.cpu()
+                if not torch.any(selection):
+                    continue
+                mapped = self._forward(model_eval, batch, selection, gpu_inputs)
+                sel_cpu = selection.cpu()
             for k, v in mapped.items():
                 if k not in accum:
                     accum[k] = torch.zeros((n, *v.shape[1:]), dtype=v.dtype)
@@ -1093,6 +1139,8 @@ class HCRMultiModelEval(Model):
                 if torch.any(zero_mask):
                     v[zero_mask] = float("nan")
                 accum[k] = v
+        for name, values in spread.items():
+            accum[name] = kfold_std(torch.stack(values))
         return accum
 
 
@@ -1103,11 +1151,13 @@ class HCRMultiEvaluation(Evaluation):
         self,
         models: list[tuple[PathLike, Splitter]],
         output_definition: Callable[[BatchType], BatchType],
+        std_outputs: dict[str, str] = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
         self._models = models
         self._mapping = output_definition
+        self._std_outputs = std_outputs
 
     def stages(self):
         load_kw = {}
@@ -1125,7 +1175,9 @@ class HCRMultiEvaluation(Evaluation):
             )
             m.to(self.device)
             eval_models.append(m)
-        self._HCR = HCRMultiModelEval(device=self.device, models=eval_models)
+        self._HCR = HCRMultiModelEval(
+            device=self.device, models=eval_models, std_outputs=self._std_outputs
+        )
         yield EvaluationStage(
             name="Evaluation",
             model=self._HCR,
