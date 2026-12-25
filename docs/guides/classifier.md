@@ -50,6 +50,12 @@ train ──► yields       (local, HTML/JSON event yields & ratios)
 - `analyze`, `yields`, and `evaluate` run in parallel after `train` completes.
 - By default (`eval_splits` auto-enabled for non-test runs unless `eval_splits: false`), evaluation is split by year/era and MC (`evaluate_split_wf` → `evaluate_split` → `evaluate_combine`) and summed into `<output>/result.json`.
 
+### K-fold evaluation and `FvT.std`
+
+A model trained with `--kfolds k` is k networks; network `i` is validated on the events with `offset % k == i` (or the `Squares`-hashed offset with `--kfold-seed`) and trained on the rest. In the friend tree, every output (`p_*`, `FvT`, ...) of an event comes from the one network that did **not** train on it. The k networks are evaluated in one pass over the data (`HCRMultiEvaluation`, or `src/classifier/eval_onnx.py` for CoReNet ONNX models); `--no-single-pass` runs one evaluator per fold instead.
+
+The FvT friend tree also has a **`std`** branch: the per-event spread of the FvT weight over the k networks, the sample standard deviation (ddof = 1) of their k FvT values, in the same units as `FvT`. To compute it, every network is run on every event (k times the forward passes, the data are read once; one more float branch). k - 1 of those networks trained on the event, so `std` measures how much the weight depends on the training sample (the networks share (k - 2)/(k - 1) of it): read it as an estimate of the network uncertainty of `FvT`, not a complete one. The model config declares it (`std_outputs = {"FvT": "std"}` in `HCR.FvT.baseline.Eval`); `--no-std` (model option in `evaluate.yml`, read by both evaluators) skips it. It is not computed with `--no-single-pass` or for a single network. The analysis fills `FvT.std` and `FvT.frac_err = std / FvT` (`setFvTVars`) only when the branch exists: friend trees evaluated before it was added give a warning and no `std` / `frac_err` histograms.
+
 ### Common Commands
 
 From the `barista/` root directory (inside a `tmux` session for long runs):

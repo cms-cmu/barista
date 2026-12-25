@@ -9,9 +9,11 @@ import numpy as np
 import pytest
 
 from src.classifier.eval_onnx import (
+    CoReNetOnnxEvaluator,
     _FoldMask,
     compute_fvt_outputs,
     detect_cpu_threads,
+    kfold_std,
 )
 
 
@@ -117,3 +119,66 @@ setting:
     assert opts["model_type"] == "FvT"
     assert opts["years"] == ["UL17", "UL18"]
     assert opts["eras"] == {"UL17": ["B", "C"], "UL18": ["A"]}
+    assert opts["fvt_std"] is True
+    eval_yml.write_text(eval_yml.read_text().replace('"{model}/result.json"', '"{model}/result.json"\n      - --no-std'))
+    assert _opts_from_wf(str(eval_yml), str(common_yml), "model: m, FvT: f, nominal_ci: c")["fvt_std"] is False
+
+
+def test_kfold_std_numpy():
+    values = np.array([[1.0, 0.5, np.nan], [1.2, 0.5, 2.0], [0.8, 0.5, np.nan]])
+    std = kfold_std(values)
+    np.testing.assert_allclose(std[:2], np.std(values[:, :2], axis=0, ddof=1), rtol=1e-6)
+    assert std[1] == 0.0
+    assert np.isnan(std[2])
+
+
+class _FakeSession:
+    """ONNX session stand-in: constant class probabilities [p_d4, p_d3, p_t4, p_t3]."""
+
+    def __init__(self, probs):
+        self.probs = np.asarray(probs, dtype=np.float32)
+        self.calls = []
+
+    def get_inputs(self):
+        class _I:
+            name = "event"
+
+        return [_I()]
+
+    def run(self, names, feeds):
+        n = len(feeds["event"])
+        self.calls.append(n)
+        return [np.tile(self.probs, (n, 1))]
+
+
+def _fake_evaluator(probs_per_fold):
+    ev = object.__new__(CoReNetOnnxEvaluator)
+    ev.sessions = [_FakeSession(p) for p in probs_per_fold]
+    ev.metas = [{"outputs": ["class_probabilities"]}] * len(probs_per_fold)
+    ev.folds = [_FoldMask(len(probs_per_fold), i) for i in range(len(probs_per_fold))]
+    ev.reindexes = [None] * len(probs_per_fold)
+    ev.classes = ["d4", "d3", "t4", "t3"]
+    ev.views = None
+    ev._build_feeds_from_hcr_arrays = lambda arrays, year: {"event": np.zeros((len(arrays["x"]), 1), np.float32)}
+    return ev
+
+
+def test_onnx_fvt_std_over_folds():
+    probs = [[0.30, 0.30, 0.10, 0.30], [0.40, 0.30, 0.10, 0.20], [0.20, 0.20, 0.10, 0.50]]
+    fvts = [(p[0] - p[2]) / p[1] for p in probs]
+    event_ids = np.arange(9, dtype=np.uint64)
+    ev = _fake_evaluator(probs)
+    out = ev.evaluate_arrays({"x": np.zeros(9)}, event_ids, "2022", model_type="FvT")
+    np.testing.assert_allclose(out["FvT"], np.asarray(fvts)[event_ids % 3], rtol=1e-5)
+    np.testing.assert_allclose(out["std"], np.full(9, np.std(fvts, ddof=1)), rtol=1e-5)
+    assert all(s.calls == [9] for s in ev.sessions)
+
+    ev = _fake_evaluator(probs)
+    off = ev.evaluate_arrays({"x": np.zeros(9)}, event_ids, "2022", model_type="FvT", fvt_std=False)
+    assert "std" not in off
+    assert all(s.calls == [3] for s in ev.sessions)
+    for k in off:
+        np.testing.assert_array_equal(off[k], out[k])
+
+    same = _fake_evaluator([probs[0]] * 3).evaluate_arrays({"x": np.zeros(9)}, event_ids, "2022")
+    np.testing.assert_array_equal(same["std"], np.zeros(9, np.float32))
