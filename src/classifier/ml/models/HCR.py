@@ -942,11 +942,21 @@ class HCRTraining(MultiStageTraining):
                     "n_NotCanJet",
                 )
             }
+            state_dict = self._HCR.nn.state_dict()
+            non_finite = [
+                k for k, v in state_dict.items()
+                if torch.is_tensor(v) and v.is_floating_point() and not torch.isfinite(v).all()
+            ]
+            if non_finite:
+                raise RuntimeError(
+                    f"Refusing to save model {output_path}: non-finite (NaN/Inf) "
+                    f"values in state_dict keys: {non_finite[:10]}"
+                )
             logging.info(f"Saving model to {output_path}")
             with fsspec.open(output_path, "wb") as f:
                 torch.save(
                     {
-                        "model": self._HCR.nn.state_dict(),
+                        "model": state_dict,
                         "metadata": self.metadata,
                         "uuid": self.uuid,
                         "label": MultiClass.trainable_labels,
