@@ -740,11 +740,12 @@ def audit_upstream_roasts_consistency(cfg: dict, repo_root: Path, issues: list[I
                 nom_rid = resolved["nominal_hists"]
                 svb_origins = {k: _resolve_transitive_roast_input(repo_root, resolved[k], k) for k in active_svb_keys}
                 nom_origins = {k: _resolve_transitive_roast_input(repo_root, nom_rid, k) for k in active_svb_keys}
+                svb_origin_set = set(svb_origins.values())
                 binning_ok = (
                     not binning_resolved
-                    or all(rid == nom_rid for rid in binning_resolved.values())
+                    or all(rid == nom_rid or rid in svb_origin_set for rid in binning_resolved.values())
                 )
-                if len(set(svb_origins.values())) == 1 and svb_origins == nom_origins and binning_ok:
+                if len(svb_origin_set) == 1 and svb_origins == nom_origins and binning_ok:
                     consistent = True
             if not consistent:
                 details = ", ".join(f"{k}={v}" for k, v in svb_nominal_map.items())
