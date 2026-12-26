@@ -4754,8 +4754,9 @@ with open(list_path, "w") as f:
 ' "$LIST" || {{ echo "python symlink dedup failed" >&2; exit 1; }}
         N=$(wc -l < "$LIST")
         {dry}
-        # Discover publishable HTML pages for cupping notes and index summary
+        # Discover publishable HTML pages and synthesis plots for cupping notes and index summary
         awk '/\\.html$/ && !/^roasts\\// && !/dask-report/ && !/_test/ && !/\\/logs\\// && !/\\/singlefiles\\// {{ print "PAGE:" $0 }}' "$LIST"
+        awk '/^output\\/.*\\.(png|svg)$/ && !/\\/raw\\// && !/\\/dataprep\\// && !/\\/singlefiles\\// && !/_test\\// {{ print "PLOT:" $0 }}' "$LIST"
         for f in logs/*_rulegraph.svg logs/*_summary.txt; do [ -s "$f" ] && echo "PAGE:$f"; done
         # What is already there (path<TAB>size), so reruns only copy new or changed files.
         xrdfs $EOS ls -l -R {dst_dir} 2>/dev/null > "$RAW_HAVE" || true
@@ -4787,12 +4788,54 @@ with open(sys.argv[1], "r", errors="replace") as f_in, open(sys.argv[3], "w") as
         [ "$T" = 0 ] && exit 0
         xrdfs $EOS mkdir -p {dst_dir} 2>/dev/null || true
         export DST_BASE
-        tr '\\n' '\\0' < "$TODO" | xargs -0 -P {jobs} -n 25 bash -c '
-            for f in "$@"; do
-                xrdcp -f -s "$f" "$DST_BASE/$f" && echo "ok $f" || echo "FAILED $f"
-            done
-        ' _ \\
-            | awk '/^FAILED/ {{ print; fail++ }} /^ok/ {{ ok++; if (ok % 100 == 0) print "  ... " ok " copied" }} END {{ printf "done: %d copied, %d failed\\n", ok, fail; exit fail>0 }}'
+        if python3 -c 'from XRootD import client' 2>/dev/null; then
+            python3 -u -c '
+import os, sys
+from XRootD import client
+from XRootD.client.utils import CopyProgressHandler
+
+todo_path, dst_base, jobs = sys.argv[1], sys.argv[2], int(sys.argv[3])
+with open(todo_path, "r", errors="replace") as f:
+    files = [ln.rstrip("\\n") for ln in f if ln.strip()]
+
+class Handler(CopyProgressHandler):
+    def __init__(self):
+        self.ok = 0
+        self.fail = 0
+        self.sources = dict()
+    def begin(self, jobId, total, source, target):
+        self.sources[jobId] = str(source)
+    def end(self, jobId, results):
+        src = self.sources.pop(jobId, f"job {{jobId}}")
+        if results.ok:
+            self.ok += 1
+            if self.ok % 100 == 0:
+                print(f"  ... {{self.ok}} copied")
+        else:
+            self.fail += 1
+            print(f"FAILED {{src}}: {{results.message}}")
+
+process = client.CopyProcess()
+process.parallel(jobs)
+for rel in files:
+    process.add_job(os.path.abspath(rel), f"{{dst_base}}/{{rel}}", force=True, mkdir=True)
+prep = process.prepare()
+if not prep.ok:
+    print(f"FAILED prepare: {{prep.message}}", file=sys.stderr)
+    sys.exit(1)
+handler = Handler()
+status, _ = process.run(handler)
+print(f"done: {{handler.ok}} copied, {{handler.fail}} failed")
+sys.exit(1 if (handler.fail > 0 or not status.ok) else 0)
+' "$TODO" "$DST_BASE" {jobs}
+        else
+            tr '\\n' '\\0' < "$TODO" | xargs -0 -P {jobs} -n 25 bash -c '
+                for f in "$@"; do
+                    xrdcp -f -s "$f" "$DST_BASE/$f" && echo "ok $f" || echo "FAILED $f"
+                done
+            ' _ \\
+                | awk '/^FAILED/ {{ print; fail++ }} /^ok/ {{ ok++; if (ok % 100 == 0) print "  ... " ok " copied" }} END {{ printf "done: %d copied, %d failed\\n", ok, fail; exit fail>0 }}'
+        fi
     """)
 
 
@@ -5025,6 +5068,7 @@ def cmd_publish(args) -> None:
     if args.dry_run:
         info("publish rules: include=" + " ".join(ps["include"]) + "  exclude=" + " ".join(ps["exclude"]) + f"  max_mb={ps['max_mb']}")
     pages = set(r.get("publish", {}).get("pages", []))
+    discovered_plots: set[str] = set()
     if not args.docs_only:
         if not args.host or all(h == args.host or h in K8S_HOSTS for h in r.get("hosts", {})):
             pages = set()   # full publish (or sole publishing host): rebuild from what the host has now
@@ -5032,24 +5076,38 @@ def cmd_publish(args) -> None:
             for kh in K8S_HOSTS:
                 if kh in hosts:
                     _sync_nautilus_to_host(cfg, r, "cmslpc", publish_mode=True, source_host=kh)
-        for host in hosts:
-            if host in K8S_HOSTS and "cmslpc" in r.get("hosts", {}):
-                continue
+        pub_hosts = [h for h in hosts if not (h in K8S_HOSTS and "cmslpc" in r.get("hosts", {}))]
+
+        def _publish_one(host: str):
             hinfo = r["hosts"][host]
-            info(f"[{host}] publishing to {eos_dir}")
             copy_script = _copy_script(r, hinfo["checkout"], "root://eosuser.cern.ch", eos_dir, ps, jobs=args.jobs,
                                        dry_run=args.dry_run, with_logs=True, htaccess=True)
             if host in K8S_HOSTS:
-                res = _run_nautilus_copy_job(cfg, r, host, copy_script, "publish")
-            else:
-                res = _run(roast_ssh(cfg, r, host), copy_script, check=False)
+                return host, _run_nautilus_copy_job(cfg, r, host, copy_script, "publish")
+            return host, _run(roast_ssh(cfg, r, host), copy_script, check=False)
+
+        for h in pub_hosts:
+            info(f"[{h}] publishing to {eos_dir}")
+        if len(pub_hosts) > 1 and not args.dry_run:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=len(pub_hosts)) as ex:
+                results = list(ex.map(_publish_one, pub_hosts))
+        else:
+            results = [_publish_one(h) for h in pub_hosts]
+
+        for host, res in results:
             combined_out = res.stdout + res.stderr
             for line in combined_out.splitlines():
                 if line.startswith("PAGE:"):
                     page = line.split("PAGE:", 1)[1].strip()
                     if "/" in page and not page.startswith("roasts/"):     # not the roast's own index.html, left in the checkout by a publish
                         pages.add(page)
-            filtered_out = "\n".join(l for l in combined_out.splitlines() if not l.startswith("PAGE:"))
+                elif line.startswith("PLOT:"):
+                    plot = line.split("PLOT:", 1)[1].strip()
+                    if plot.startswith("output/"):
+                        discovered_plots.add(plot)
+            filtered_out = "\n".join(
+                l for l in combined_out.splitlines() if not l.startswith(("PAGE:", "PLOT:"))
+            )
             if filtered_out.strip():
                 print(filtered_out.strip())
             if args.dry_run:
@@ -5087,7 +5145,7 @@ def cmd_publish(args) -> None:
     synthesis_data = None
     spec = roast_synthesis.load_synthesis_spec(ROOT, analysis, getattr(args, "synthesis", None))
     if spec and pub_host:
-        plot_files = _discover_published_plots(cfg, r, pub_host, eos_dir)
+        plot_files = sorted(discovered_plots) if discovered_plots else _discover_published_plots(cfg, r, pub_host, eos_dir)
         synthesis_data = roast_synthesis.resolve_synthesis(r, spec, plot_files, sorted_pages)
         if not synthesis_data.get("slides"):
             synthesis_data = None
@@ -5111,46 +5169,74 @@ def cmd_publish(args) -> None:
             if synthesis_html is not None and synthesis_json is not None:
                 upload_files.append(("synthesis.html", synthesis_html))
                 upload_files.append(("synthesis.json", synthesis_json))
-            for fname, fcontent in upload_files:
-                info(f"[{pub_host}] publishing {fname} -> {url}{fname}")
-                upload_script = textwrap.dedent(f"""\
-                    set -e
-                    cd {rq(ck)}
-                    [ -d .pixi/envs/default/bin ] && PATH="$PWD/.pixi/envs/default/bin:$PATH"
-                    cat > {rq(fname)}
-                    {_xrd_auth('root://eosuser.cern.ch', *proxy_candidates())}
-                    if command -v xrdcp >/dev/null 2>&1; then
-                        xrdcp -f -s {rq(fname)} "root://eosuser.cern.ch/{eos_dir}/{fname}"
-                    elif [ -x ./run_container ]; then
-                        ./run_container xrdcp -f -s {rq(fname)} "root://eosuser.cern.ch/{eos_dir}/{fname}"
-                    else
-                        echo "xrdcp not found on $(hostname)" >&2
-                        exit 2
-                    fi
-                """)
-                if pub_host in K8S_HOSTS:
-                    up_res = _run_nautilus_copy_job(cfg, r, pub_host, upload_script, "pubdoc", stdin_text=fcontent)
+            fnames = ", ".join(fn for fn, _ in upload_files)
+            info(f"[{pub_host}] publishing {fnames} -> {url}")
+            payload = json.dumps(dict(upload_files))
+            upload_script = textwrap.dedent(f"""\
+                set -e
+                cd {rq(ck)}
+                [ -d .pixi/envs/default/bin ] && PATH="$PWD/.pixi/envs/default/bin:$PATH"
+                {_xrd_auth('root://eosuser.cern.ch', *proxy_candidates())}
+                python3 -c '
+import json, os, shutil, subprocess, sys
+data = json.load(sys.stdin)
+eos_dir = sys.argv[1]
+for fname, content in data.items():
+    with open(fname, "w", encoding="utf-8") as f:
+        f.write(content)
+try:
+    from XRootD import client
+    proc = client.CopyProcess()
+    proc.parallel(max(1, len(data)))
+    for fname in data:
+        proc.add_job(os.path.abspath(fname), f"root://eosuser.cern.ch/{{eos_dir}}/{{fname}}", force=True, mkdir=True)
+    prep = proc.prepare()
+    if not prep.ok:
+        print(f"prepare failed: {{prep.message}}", file=sys.stderr)
+        sys.exit(1)
+    st, _ = proc.run()
+    if not st.ok:
+        print(f"upload failed: {{st.message}}", file=sys.stderr)
+        sys.exit(1)
+except ImportError:
+    if shutil.which("xrdcp"):
+        cmd = ["xrdcp", "-f", "-s"]
+    elif os.path.isfile("./run_container") and os.access("./run_container", os.X_OK):
+        cmd = ["./run_container", "xrdcp", "-f", "-s"]
+    else:
+        print("xrdcp not found on host", file=sys.stderr)
+        sys.exit(2)
+    for fname in data:
+        r = subprocess.run(cmd + [fname, f"root://eosuser.cern.ch/{{eos_dir}}/{{fname}}"])
+        if r.returncode != 0:
+            sys.exit(r.returncode)
+' {rq(eos_dir)}
+            """)
+            if pub_host in K8S_HOSTS:
+                up_res = _run_nautilus_copy_job(cfg, r, pub_host, upload_script, "pubdoc", stdin_text=payload)
+            else:
+                target_ssh = roast_ssh(cfg, r, pub_host)
+                if _is_local(target_ssh):
+                    up_res = subprocess.run(
+                        ["bash", "-c", upload_script],
+                        input=payload.encode("utf-8"),
+                        capture_output=True,
+                    )
                 else:
-                    target_ssh = roast_ssh(cfg, r, pub_host)
-                    if _is_local(target_ssh):
-                        up_res = subprocess.run(
-                            ["bash", "-c", upload_script],
-                            input=fcontent.encode("utf-8"),
-                            capture_output=True,
-                        )
-                    else:
-                        up_res = subprocess.run(
-                            ["ssh", *ssh_opts(target_ssh), target_ssh, f"bash -l -c {rq(upload_script)}"],
-                            input=fcontent.encode("utf-8"),
-                            capture_output=True,
-                        )
-                if up_res.returncode != 0:
-                    err_msg = up_res.stderr.decode("utf-8", errors="replace").strip()
-                    info(f"[{pub_host}] warning: failed to upload {fname}: {err_msg}")
-                elif fname == "index.html":
-                    info(f"summary roast index: {url}index.html")
-                elif fname == "synthesis.html":
-                    info(f"synthesis deck: {url}synthesis.html")
+                    up_res = subprocess.run(
+                        ["ssh", *ssh_opts(target_ssh), target_ssh, f"bash -l -c {rq(upload_script)}"],
+                        input=payload.encode("utf-8"),
+                        capture_output=True,
+                    )
+            if up_res.returncode != 0:
+                err_msg = up_res.stderr.decode("utf-8", errors="replace").strip()
+                info(f"[{pub_host}] warning: failed to upload {fnames}: {err_msg}")
+            else:
+                for fname, _ in upload_files:
+                    if fname == "index.html":
+                        info(f"summary roast index: {url}index.html")
+                    elif fname == "synthesis.html":
+                        info(f"synthesis deck: {url}synthesis.html")
         _refresh_cernbox_analysis_index(eos_base, url_base)
 
     info(f"results: {url}")
