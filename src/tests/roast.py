@@ -195,6 +195,19 @@ class TestGeneratedBashParses(unittest.TestCase):
                                            dry_run=dry, htaccess=(kind == "publish"))
                     ok, msg = bash_ok(s, f"{kind} script")
                     self.assertTrue(ok, msg)
+        pub_s = roast._copy_script(r, "~/prod/x/barista", "root://eosuser.cern.ch",
+                                   "/eos/user/u/user/www/HH4b/prod/" + FAKE_ID,
+                                   roast.copy_settings("publish", CFG, r), htaccess=True)
+        self.assertIn("CopyProcess", pub_s)
+        self.assertIn("process.parallel(jobs)", pub_s)
+        self.assertIn('"$TODO" "$DST_BASE" 32', pub_s)
+        self.assertIn("xrdcp -f -s", pub_s)   # fallback retained when XRootD python bindings are absent
+        self.assertIn("PLOT:", pub_s)         # emitted alongside PAGE: to avoid extra find -L over SSH
+        # Verify the embedded CopyProcess Python snippet parses cleanly after f-string formatting.
+        marker = "python3 -u -c '\n"
+        start = pub_s.index(marker) + len(marker)
+        end = pub_s.index("\n' \"$TODO\"", start)
+        compile(pub_s[start:end], "<copy_process>", "exec")
 
     def test_status_script(self):
         for host in ("cmslpc", "falcon"):
