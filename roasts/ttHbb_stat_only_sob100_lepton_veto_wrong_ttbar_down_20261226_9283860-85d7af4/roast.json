@@ -261,8 +261,19 @@
       "event": "publish",
       "host": "cmslpc",
       "ok": true
+    },
+    {
+      "ts": "2026-12-27 10:17:22",
+      "event": "archive",
+      "host": "cmslpc",
+      "ok": true
     }
   ],
   "notes": "",
-  "category": ""
+  "category": "",
+  "archive": {
+    "eos": "root://cmseos.fnal.gov//store/user/algomez/ttHbb_prod/ttHbb_stat_only_sob100_lepton_veto_wrong_ttbar_down_20261226_9283860-85d7af4",
+    "ts": "2026-12-27 10:17:22",
+    "ok": true
+  }
 }
