@@ -64,26 +64,22 @@ class TestCoreNetLayerNorm(unittest.TestCase):
         return {"b": b, "other": o, "event": e}
 
     def test_default_unchanged(self):
-        from corenet.models.blocks import GhostBatchNorm1d
-        import src.classifier.ml.models.HCR as h
+        from corenet.models.blocks import ChannelLayerNorm, GhostBatchNorm1d
 
         model, arch = self._build_model(layer_norm=False)
         self.assertFalse(arch.layer_norm)
+        self.assertFalse(model._corenet.spec.training.layer_norm)
         model._set_ghost_batches(64)
         gbns = [m for m in model._nn.modules() if isinstance(m, GhostBatchNorm1d)]
         self.assertTrue(any(m._n_ghost == 64 for m in gbns))
-        self.assertTrue(
-            all(
-                getattr(m.forward, "__func__", None) is not h._corenet_channel_layer_norm_forward
-                for m in gbns
-            )
-        )
+        self.assertTrue(all(type(m) is GhostBatchNorm1d for m in gbns))
+        self.assertFalse(any(isinstance(m, ChannelLayerNorm) for m in model._nn.modules()))
 
     def test_layer_norm_structure_and_batch_independence(self):
-        from corenet.models.blocks import GhostBatchNorm1d
-        import src.classifier.ml.models.HCR as h
+        from corenet.models.blocks import ChannelLayerNorm, GhostBatchNorm1d
 
         model, _ = self._build_model(layer_norm=True)
+        self.assertTrue(model._corenet.spec.training.layer_norm)
         model._nn.train()
         inp = self._random_inputs(n=4)
         model._nn.updateMeanStd(inp)
@@ -97,14 +93,17 @@ class TestCoreNetLayerNorm(unittest.TestCase):
                 continue
             self.assertEqual(m._n_ghost, 0)
             self.assertEqual(int(m.nGhostBatches.item()), 0)
+            self.assertTrue(m._frozen_ghost)
             if id(m) in input_ids:
+                self.assertIs(type(m), GhostBatchNorm1d)
                 n_input += 1
             elif m.features <= 2:
+                self.assertIs(type(m), GhostBatchNorm1d)
                 n_skip += 1
                 self.assertTrue(torch.allclose(m.m, torch.zeros_like(m.m)))
                 self.assertTrue(torch.allclose(m.s, torch.ones_like(m.s)))
             else:
-                self.assertIs(m.forward.__func__, h._corenet_channel_layer_norm_forward)
+                self.assertIs(type(m), ChannelLayerNorm)
                 n_ln += 1
 
         self.assertEqual(n_input, 6)
