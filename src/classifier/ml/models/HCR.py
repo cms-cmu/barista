@@ -13,7 +13,6 @@ import json
 import logging
 import shutil
 import tempfile
-import types
 from collections import defaultdict
 from contextlib import nullcontext
 from dataclasses import dataclass
@@ -249,6 +248,8 @@ def resolve_corenet_spec(
         training["attention_gate"] = overrides["use_attention_gate"]
     if "use_kv_proj" in overrides:
         training["kv_projection"] = overrides["use_kv_proj"]
+    if arch.layer_norm:
+        training["layer_norm"] = True
     spec["training"] = training
     if overrides.get("attention", True) is False:
         for body in (spec.get("hypotheses") or {}).values():
@@ -265,59 +266,6 @@ def resolve_corenet_spec(
     return parsed, spec
 
 
-def _corenet_channel_layer_norm_forward(self, x: Tensor, mask=None) -> Tensor:
-    # Direct dim=1 normalization: zero transposes, zero GPU->CPU sync (CUDA-Graph safe).
-    mean = x.mean(dim=1, keepdim=True)
-    diff = x - mean
-    var = diff.square().mean(dim=1, keepdim=True)
-    x = diff * torch.rsqrt(var + self.eps)
-    if self.conv:
-        return self.conv(x)
-    x = x * self.gamma.view(1, self.features, 1)
-    if self.bias is not None:
-        x = x + self.bias.view(1, self.features, 1)
-    return x
-
-
-def _corenet_frozen_set_ghost_batches(self, nGhostBatches: int):
-    self.nGhostBatches.zero_()
-    self._n_ghost = 0
-
-
-def _apply_corenet_layer_norm(nn) -> tuple[int, int, int]:
-    """Convert CoReNet GhostBatchNorm1d layers to LAYERNORM-FAST mode.
-
-    1. Input embedders (``nn._input_embedders()``): permanently lock ``_n_ghost = 0``
-       so frozen SB-only ``(m, s)`` stats are never overwritten by mini-batches.
-    2. Hidden GBN layers (``features > 2``): replace forward with direct ``dim=1``
-       per-event, per-slot ChannelLayerNorm (zero transposes, CUDA-Graph safe).
-    3. Low-dimensional GBN layers (``features <= 2``, e.g. 2-head attention ``score_GBN``):
-       keep as frozen identity (``m=0, s=1, _n_ghost=0``).
-    """
-    from corenet.models.blocks import GhostBatchNorm1d
-
-    input_ids = {id(m) for m in nn._input_embedders()}
-    n_input, n_ln, n_skip = 0, 0, 0
-    for m in nn.modules():
-        if not isinstance(m, GhostBatchNorm1d):
-            continue
-        m.setGhostBatches = types.MethodType(_corenet_frozen_set_ghost_batches, m)
-        m._n_ghost = 0
-        m.nGhostBatches.zero_()
-        if id(m) in input_ids:
-            n_input += 1
-        elif m.features <= 2:
-            n_skip += 1
-        else:
-            m.forward = types.MethodType(_corenet_channel_layer_norm_forward, m)
-            n_ln += 1
-    logging.info(
-        f"CoReNet LAYERNORM-FAST: {n_input} input-frozen, "
-        f"{n_ln} direct-dim1 ChannelLayerNorm, {n_skip} F<=2 identity"
-    )
-    return n_input, n_ln, n_skip
-
-
 class _CoReNetNetwork:
     """A ``CoReNet`` network and how barista batches go in and its outputs come out.
 
@@ -328,15 +276,13 @@ class _CoReNetNetwork:
     any other count is an error. The event scalars are ``batch[Input.ancillary]``.
     """
 
-    def __init__(self, device: tt.Device, inputs: dict[str, str], spec, *, layer_norm: bool = False):
+    def __init__(self, device: tt.Device, inputs: dict[str, str], spec):
         from corenet.models.network import CoReNet
 
         self.spec = spec
         self.roles = dict(inputs)
-        self.layer_norm = bool(layer_norm)
+        self.layer_norm = bool(spec.training.layer_norm)
         self.nn = CoReNet(spec, device=device)
-        if self.layer_norm:
-            _apply_corenet_layer_norm(self.nn)
         self._forward_nn = self.nn
         self.main = spec.outputs[0].hypothesis
 
@@ -587,7 +533,7 @@ def export_corenet_checkpoint(
     if arch.network is None:
         raise ValueError(f"Checkpoint {pkl_path} is a legacy HCR model, not a CoReNet model")
     spec = parse_config(copy.deepcopy(arch.resolved))
-    corenet = _CoReNetNetwork(torch.device("cpu"), arch.inputs, spec, layer_norm=arch.layer_norm)
+    corenet = _CoReNetNetwork(torch.device("cpu"), arch.inputs, spec)
     corenet.nn.load_state_dict(saved["model"])
     if onnx_path is None:
         pkl_str = str(pkl_path)
@@ -664,9 +610,7 @@ class HCRModel(Model):
                 use_kv_proj=arch.use_kv_proj,
             )
         else:
-            self._corenet = _CoReNetNetwork(
-                device, arch.inputs, corenet_spec, layer_norm=arch.layer_norm
-            )
+            self._corenet = _CoReNetNetwork(device, arch.inputs, corenet_spec)
             self._nn = self._corenet.nn
         self._benchmarks = benchmarks
 
@@ -1025,9 +969,7 @@ class HCRModelEval(Model):
                 raise ValueError(
                     f"CoReNet checkpoint: spec classes {spec.classes} differ from labels {self._classes}"
                 )
-            self._corenet = _CoReNetNetwork(
-                device, self._arch.inputs, spec, layer_norm=self._arch.layer_norm
-            )
+            self._corenet = _CoReNetNetwork(device, self._arch.inputs, spec)
             self._nn = self._corenet.nn
         self._nn.load_state_dict(saved["model"])
         if self._corenet is not None and Training.compile:
