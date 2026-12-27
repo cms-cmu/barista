@@ -28,6 +28,7 @@ Pass these options to the model task (`HCR.*.Train`) in `train.yml`:
 - **`--network file:##coffea4bees/classifier/config/corenet/<channel>.yml`**: Required CoReNet event description (`objects`, `hypotheses`, `outputs`, `combine`, `training`). `event:` and `labels:` are injected automatically from `InputBranch.feature_ancillary` and `MultiClass.trainable_labels`, and extra per-jet features from `InputBranch.feature_CanJet` / `feature_NotCanJet` are propagated automatically.
 - **`--inputs "{b: CanJet, other: NotCanJet}"`**: Maps CoReNet role names to batch keys (default shown).
 - **`--architecture "{n_features: 8, attention: true, use_attention_gate: false, use_kv_proj: false}"`**: Optional overrides mapped onto CoReNet `training.*` fields (`features`, `attention_gate`, `kv_projection`, and stripping `context` when `attention: false`).
+- **`--layer-norm`** *(opt-in, default `False`; `HCRArch.layer_norm`)*: Enables CoReNet's native `training.layer_norm: true` (`LAYERNORM-FAST`) mode (requires `--network`). Skims input embedder statistics strictly on the training Sideband (SB), permanently freezes input embedder and `F <= 2` attention-score `GhostBatchNorm1d` layers (`_n_ghost = 0`), and uses native direct `dim=1` `ChannelLayerNorm` on hidden layers (`F > 2`, CUDA-Graph and ONNX-export safe).
 
 Trained CoReNet models are exported to **ONNX + sidecar JSON** (`Final_onnx` output stage) and evaluated on CPU inside Coffea processors via `CoReNetEnsemble` (`coffea4bees/analysis/helpers/classifier/CoReNet.py`, pure NumPy + `onnxruntime`).
 

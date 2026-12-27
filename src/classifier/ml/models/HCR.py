@@ -24,7 +24,7 @@ import torch
 import torch.nn.functional as F
 import torch.types as tt
 from src.classifier.config.scheduler import SkimStep
-from src.classifier.config.setting.HCR import Input, InputBranch, Output
+from src.classifier.config.setting.HCR import Input, InputBranch, MassRegion, Output
 from src.classifier.config.setting.ml import DataLoader as DataLoaderCfg
 from src.classifier.config.setting.ml import SplitterKeys, Training
 from src.classifier.config.state.label import MultiClass
@@ -79,6 +79,7 @@ class HCRArch:
     inputs: dict = None  # role -> batch key; default {"b": Input.CanJet, "other": Input.NotCanJet}
     architecture: dict = None  # overrides of the event description, keys of _CORENET_ARCH_KEYS
     resolved: dict = None  # the completed event description, filled by the training
+    layer_norm: bool = False  # CoReNet LAYERNORM-FAST: SB-only frozen input GBN, dim=1 ChannelLayerNorm hidden layers, frozen identity F<=2
 
     @classmethod
     def load(cls, saved: dict[str]):
@@ -133,7 +134,7 @@ def _HCRInput(batch: BatchType, device: tt.Device, selection: Tensor = None):
     return inputs
 
 
-_CORENET_ARCH_FIELDS = frozenset(("network", "inputs", "architecture", "resolved"))
+_CORENET_ARCH_FIELDS = frozenset(("network", "inputs", "architecture", "resolved", "layer_norm"))
 _CORENET_ARCH_KEYS = ("n_features", "attention", "use_attention_gate", "use_kv_proj")
 
 
@@ -247,6 +248,8 @@ def resolve_corenet_spec(
         training["attention_gate"] = overrides["use_attention_gate"]
     if "use_kv_proj" in overrides:
         training["kv_projection"] = overrides["use_kv_proj"]
+    if arch.layer_norm:
+        training["layer_norm"] = True
     spec["training"] = training
     if overrides.get("attention", True) is False:
         for body in (spec.get("hypotheses") or {}).values():
@@ -278,6 +281,7 @@ class _CoReNetNetwork:
 
         self.spec = spec
         self.roles = dict(inputs)
+        self.layer_norm = bool(spec.training.layer_norm)
         self.nn = CoReNet(spec, device=device)
         self._forward_nn = self.nn
         self.main = spec.outputs[0].hypothesis
@@ -556,26 +560,25 @@ class _HCRSkim(Skimmer):
         device: tt.Device,
         splitter: Splitter,
         corenet: _CoReNetNetwork = None,
+        sb_only: bool = False,
     ):
         self._nn = nn
         self._device = device
         self._splitter = splitter
         self._corenet = corenet
+        self._sb_only = bool(sb_only)
 
     @torch.no_grad()
     def train(self, batch: BatchType):
         selections = self._splitter.step(batch)
-        if self._nn is not None and selections[SplitterKeys.training].sum() > 0:
+        sel = selections[SplitterKeys.training]
+        if self._sb_only and Input.region in batch:
+            sel = sel & ((batch[Input.region] & MassRegion.SB) != 0)
+        if self._nn is not None and sel.sum() > 0:
             if self._corenet is None:
-                self._nn.updateMeanStd(
-                    *_HCRInput(batch, self._device, selections[SplitterKeys.training])
-                )
+                self._nn.updateMeanStd(*_HCRInput(batch, self._device, sel))
             else:
-                self._nn.updateMeanStd(
-                    self._corenet.inputs(
-                        batch, self._device, selections[SplitterKeys.training]
-                    )
-                )
+                self._nn.updateMeanStd(self._corenet.inputs(batch, self._device, sel))
         return super().train(batch)
 
 
@@ -593,6 +596,8 @@ class HCRModel(Model):
         self._arch = arch
         self._corenet: _CoReNetNetwork = None
         if arch.network is None:
+            if arch.layer_norm:
+                raise ValueError("layer_norm is only supported for CoReNet networks (--network)")
             self._nn = HCR(
                 dijetFeatures=arch.n_features,
                 quadjetFeatures=arch.n_features,
@@ -785,7 +790,13 @@ class HCRTraining(MultiStageTraining):
             self._HCR.nn.load_state_dict(saved["model"])
         self._splitter.setup(self.dataset)
         corenet = self._HCR._corenet
-        skim = _HCRSkim(self._HCR._nn, self.device, self._splitter, corenet=corenet)
+        skim = _HCRSkim(
+            self._HCR._nn,
+            self.device,
+            self._splitter,
+            corenet=corenet,
+            sb_only=self._arch.layer_norm,
+        )
         yield TrainingStage(
             name="Initialization",
             model=skim,
@@ -875,11 +886,21 @@ class HCRTraining(MultiStageTraining):
                     "n_NotCanJet",
                 )
             }
+            state_dict = self._HCR.nn.state_dict()
+            non_finite = [
+                k for k, v in state_dict.items()
+                if torch.is_tensor(v) and v.is_floating_point() and not torch.isfinite(v).all()
+            ]
+            if non_finite:
+                raise RuntimeError(
+                    f"Refusing to save model {output_path}: non-finite (NaN/Inf) "
+                    f"values in state_dict keys: {non_finite[:10]}"
+                )
             logging.info(f"Saving model to {output_path}")
             with fsspec.open(output_path, "wb") as f:
                 torch.save(
                     {
-                        "model": self._HCR.nn.state_dict(),
+                        "model": state_dict,
                         "metadata": self.metadata,
                         "uuid": self.uuid,
                         "label": MultiClass.trainable_labels,
