@@ -230,6 +230,42 @@ class TestCoreNetLayerNorm(unittest.TestCase):
         with self.assertRaises(ValueError):
             h.HCRModel(torch.device("cpu"), arch, h.HCRBenchmarks())
 
+    def test_skim_sb_only_false_allows_sr_only(self):
+        import src.classifier.ml.models.HCR as h
+        from src.classifier.config.setting.HCR import Input, MassRegion
+        from src.classifier.config.setting.ml import SplitterKeys
+
+        class _DummySplitter:
+            def step(self, batch):
+                n = len(batch[Input.ancillary])
+                return {SplitterKeys.training: torch.ones(n, dtype=torch.bool)}
+
+        model, arch = self._build_model(layer_norm=True)
+        arch.skim_sb_only = False
+        saved_arch = arch.save()
+        self.assertIn("skim_sb_only", saved_arch)
+        self.assertFalse(saved_arch["skim_sb_only"])
+        self.assertFalse(h.HCRArch.load(saved_arch).skim_sb_only)
+
+        inp = self._random_inputs(n=4)
+        batch = {
+            Input.CanJet: inp["b"][:, :4, :].reshape(4, -1),
+            Input.NotCanJet: inp["other"].reshape(4, -1),
+            Input.ancillary: inp["event"],
+            Input.region: torch.full((4,), MassRegion.SR, dtype=torch.int8),
+        }
+        skim_all = h._HCRSkim(
+            model._nn, torch.device("cpu"), _DummySplitter(), corenet=model._corenet, sb_only=False
+        )
+        skim_all.train(batch)
+        self.assertEqual(skim_all._n_skimmed, 4)
+
+        skim_sb = h._HCRSkim(
+            model._nn, torch.device("cpu"), _DummySplitter(), corenet=model._corenet, sb_only=True
+        )
+        skim_sb.train(batch)
+        self.assertEqual(skim_sb._n_skimmed, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -80,6 +80,7 @@ class HCRArch:
     architecture: dict = None  # overrides of the event description, keys of _CORENET_ARCH_KEYS
     resolved: dict = None  # the completed event description, filled by the training
     layer_norm: bool = False  # CoReNet LAYERNORM-FAST: SB-only frozen input GBN, dim=1 ChannelLayerNorm hidden layers, frozen identity F<=2
+    skim_sb_only: bool | None = None  # None -> follow layer_norm (True for FvT); set False for SR-only tasks like SvB/SvB_MA
 
     @classmethod
     def load(cls, saved: dict[str]):
@@ -134,7 +135,7 @@ def _HCRInput(batch: BatchType, device: tt.Device, selection: Tensor = None):
     return inputs
 
 
-_CORENET_ARCH_FIELDS = frozenset(("network", "inputs", "architecture", "resolved", "layer_norm"))
+_CORENET_ARCH_FIELDS = frozenset(("network", "inputs", "architecture", "resolved", "layer_norm", "skim_sb_only"))
 _CORENET_ARCH_KEYS = ("n_features", "attention", "use_attention_gate", "use_kv_proj")
 
 
@@ -567,6 +568,7 @@ class _HCRSkim(Skimmer):
         self._splitter = splitter
         self._corenet = corenet
         self._sb_only = bool(sb_only)
+        self._n_skimmed = 0
 
     @torch.no_grad()
     def train(self, batch: BatchType):
@@ -574,7 +576,9 @@ class _HCRSkim(Skimmer):
         sel = selections[SplitterKeys.training]
         if self._sb_only and Input.region in batch:
             sel = sel & ((batch[Input.region] & MassRegion.SB) != 0)
-        if self._nn is not None and sel.sum() > 0:
+        n_sel = int(sel.sum())
+        if self._nn is not None and n_sel > 0:
+            self._n_skimmed += n_sel
             if self._corenet is None:
                 self._nn.updateMeanStd(*_HCRInput(batch, self._device, sel))
             else:
@@ -790,12 +794,17 @@ class HCRTraining(MultiStageTraining):
             self._HCR.nn.load_state_dict(saved["model"])
         self._splitter.setup(self.dataset)
         corenet = self._HCR._corenet
+        sb_only = (
+            self._arch.layer_norm
+            if self._arch.skim_sb_only is None
+            else bool(self._arch.skim_sb_only)
+        )
         skim = _HCRSkim(
             self._HCR._nn,
             self.device,
             self._splitter,
             corenet=corenet,
-            sb_only=self._arch.layer_norm,
+            sb_only=sb_only,
         )
         yield TrainingStage(
             name="Initialization",
@@ -804,6 +813,15 @@ class HCRTraining(MultiStageTraining):
             training=self.dataset,
             # the skim accumulates the input mean/std (not in any state dict): never resume it
             checkpoint=False,
+        )
+        if skim._n_skimmed <= 0:
+            raise RuntimeError(
+                f"{self.name}: Initialization skim processed 0 events "
+                f"(sb_only={sb_only}, layer_norm={self._arch.layer_norm}). "
+                "For SR-only tasks such as SvB/SvB_MA with --layer-norm, pass --no-skim-sb-only."
+            )
+        logging.info(
+            f"{self.name}: Initialization skim processed {skim._n_skimmed} events (sb_only={sb_only})"
         )
         self._HCR.nn.initMeanStd()
         if corenet is not None and Training.compile:

@@ -28,6 +28,10 @@ class FixedStep(Schedule):
     lr_milestones: list[int] = (15, 16, 17, 18, 19, 20, 21, 22, 23, 24)
     lr_kwargs: dict[str, Any] = None
     weight_decay: float = 0.0
+    optimizer_name: str = "adam"
+    warmup_epochs: int = 0
+    warmup_start_factor: float = 0.1
+    grad_clip: float = 0.0
 
     # Weight averaging (src/classifier/ml/training.py:_WeightAverage): "swa" (uniform mean of the
     # end-of-epoch weights) or "ema" (per-step exponential moving average) over epochs
@@ -49,7 +53,16 @@ class FixedStep(Schedule):
         opt_kwargs = dict(kwargs)
         if torch.cuda.is_available() and "capturable" not in opt_kwargs:
             opt_kwargs["capturable"] = True
-        return optim.Adam(
+        name = (self.optimizer_name or "adam").lower()
+        if name == "adam":
+            opt_cls = optim.Adam
+        elif name == "adamw":
+            opt_cls = optim.AdamW
+        else:
+            raise ValueError(
+                f"Unknown optimizer_name {self.optimizer_name!r} (expected 'adam' or 'adamw')"
+            )
+        return opt_cls(
             parameters,
             lr=self.lr_init,
             weight_decay=self.weight_decay,
@@ -66,7 +79,28 @@ class FixedStep(Schedule):
             **self.bs_kwargs | kwargs,
         )
 
+    def _warmup_factor(self, step_idx: int) -> float:
+        w = int(self.warmup_epochs or 0)
+        start = float(self.warmup_start_factor)
+        return start + (1.0 - start) * (step_idx / w)
+
     def lr_scheduler(self, optimizer, **kwargs):
+        if int(self.warmup_epochs or 0) > 0:
+            from bisect import bisect_right
+
+            from torch.optim.lr_scheduler import LambdaLR
+
+            w = int(self.warmup_epochs)
+            milestones = sorted(self.lr_milestones or ())
+            scale = float(self.lr_scale)
+
+            def _lr_lambda(step_idx: int) -> float:
+                if step_idx < w:
+                    return self._warmup_factor(step_idx)
+                return scale ** bisect_right(milestones, step_idx)
+
+            return LambdaLR(optimizer=optimizer, lr_lambda=_lr_lambda, **self.lr_kwargs | kwargs)
+
         from torch.optim.lr_scheduler import MultiStepLR
 
         return MultiStepLR(
@@ -178,6 +212,23 @@ class CosineAnnealing(FixedStep):
     eta_min: float = 1e-6
 
     def lr_scheduler(self, optimizer, **kwargs):
+        if int(self.warmup_epochs or 0) > 0:
+            import math
+
+            from torch.optim.lr_scheduler import LambdaLR
+
+            w = int(self.warmup_epochs)
+            T = max(1, int(self.epoch) - w)
+            eta_ratio = float(self.eta_min) / float(self.lr_init) if self.lr_init > 0 else 0.0
+
+            def _lr_lambda(step_idx: int) -> float:
+                if step_idx < w:
+                    return self._warmup_factor(step_idx)
+                t = min(step_idx - w, T)
+                return eta_ratio + 0.5 * (1.0 - eta_ratio) * (1.0 + math.cos(math.pi * t / T))
+
+            return LambdaLR(optimizer=optimizer, lr_lambda=_lr_lambda, **self.lr_kwargs | kwargs)
+
         from torch.optim.lr_scheduler import CosineAnnealingLR
 
         return CosineAnnealingLR(

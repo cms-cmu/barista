@@ -343,6 +343,10 @@ class TrainingStage(BenchmarkStage):
                 history["training"] = benchmarks
             return history
 
+        grad_clip = float(getattr(self.schedule, "grad_clip", 0.0) or 0.0)
+        if grad_clip > 0:
+            logging.info(f"{self.name}: gradient norm clipping enabled (max_norm={grad_clip})")
+
         for epoch in range(start_epoch, self.schedule.epoch):
             epoch = epoch + 1
             epoch_start = datetime.now()
@@ -386,6 +390,10 @@ class TrainingStage(BenchmarkStage):
                                 p_batch.update(i + 1, ("batch", "training", "skim"))
                                 continue
                             loss.backward()
+                            if grad_clip > 0:
+                                torch.nn.utils.clip_grad_norm_(
+                                    self.model.parameters(), grad_clip, error_if_nonfinite=False
+                                )
                             opt.step()
                             del loss
                         if i == cg_warmup - 1:
@@ -411,6 +419,10 @@ class TrainingStage(BenchmarkStage):
                             }
                             static_loss = self.model.train(cg_in)
                             static_loss.backward()
+                            if grad_clip > 0:
+                                torch.nn.utils.clip_grad_norm_(
+                                    self.model.parameters(), grad_clip, error_if_nonfinite=False
+                                )
                             opt.step()
                         cg_graph.replay()
                         logging.info(
@@ -439,11 +451,20 @@ class TrainingStage(BenchmarkStage):
                 loss = self.model.train(batch)
                 if scaler.is_enabled() and isinstance(loss, torch.Tensor):
                     scaler.scale(loss).backward()
+                    if grad_clip > 0:
+                        scaler.unscale_(opt)
+                        torch.nn.utils.clip_grad_norm_(
+                            self.model.parameters(), grad_clip, error_if_nonfinite=False
+                        )
                     scaler.step(opt)
                     scaler.update()
                 else:
                     if isinstance(loss, torch.Tensor):
                         loss.backward()
+                        if grad_clip > 0:
+                            torch.nn.utils.clip_grad_norm_(
+                                self.model.parameters(), grad_clip, error_if_nonfinite=False
+                            )
                         opt.step()
                 if average is not None:
                     average.on_step(epoch)
