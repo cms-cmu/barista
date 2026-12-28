@@ -215,6 +215,14 @@ class BenchmarkStage(Stage):
         }
 
 
+def _non_finite_state_dict_keys(state_dict: dict) -> list[str]:
+    return [
+        k
+        for k, v in state_dict.items()
+        if torch.is_tensor(v) and v.is_floating_point() and not torch.isfinite(v).all()
+    ]
+
+
 @dataclass(kw_only=True)
 class TrainingStage(BenchmarkStage):
     schedule: Schedule
@@ -308,29 +316,38 @@ class TrainingStage(BenchmarkStage):
                 logging.info(f"Loading checkpoint from {ckpt_to_load} to resume training...")
                 with fsspec.open(ckpt_to_load, "rb") as f:
                     ckpt = torch.load(f, map_location=trainer.device, weights_only=False)
-                self.model.nn.load_state_dict(ckpt["model_state_dict"])
-                opt.load_state_dict(ckpt["opt_state_dict"])
-                if "lr_state_dict" in ckpt:
-                    lr.load_state_dict(ckpt["lr_state_dict"])
-                if scaler.is_enabled() and "scaler_state_dict" in ckpt:
-                    scaler.load_state_dict(ckpt["scaler_state_dict"])
-                start_epoch = ckpt.get("epoch", 0)
-                if benchmarks is not None and "benchmarks" in ckpt:
-                    benchmarks = ckpt["benchmarks"]
-                if average is not None:
-                    average.load_state_dict(ckpt.get("average_state"))
-                if hasattr(self.schedule, "load_state_dict") and ckpt.get("schedule_state") is not None:
-                    self.schedule.load_state_dict(ckpt["schedule_state"])
-                if 0 < start_epoch < self.schedule.epoch:
-                    # the batch-size and ghost-batch schedules are set from the epoch number at the
-                    # end of each epoch: put them where the uninterrupted training would be
-                    self.schedule.bs_step(bs, {"hyperparameters": {"epoch": start_epoch}})
-                    if self.model.step is not NotImplemented:
-                        self.model.step(start_epoch)
-                logging.info(
-                    f"Successfully resumed {self.name} from epoch {start_epoch} "
-                    f"(batch size {bs.dataloader.batch_size})"
-                )
+                ckpt_state = ckpt["model_state_dict"]
+                non_finite = _non_finite_state_dict_keys(ckpt_state)
+                if non_finite:
+                    logging.warning(
+                        f"Checkpoint {ckpt_to_load} contains non-finite (NaN/Inf) tensors "
+                        f"in {non_finite[:10]}. Discarding poisoned checkpoint and starting fresh."
+                    )
+                    start_epoch = 0
+                else:
+                    self.model.nn.load_state_dict(ckpt_state)
+                    opt.load_state_dict(ckpt["opt_state_dict"])
+                    if "lr_state_dict" in ckpt:
+                        lr.load_state_dict(ckpt["lr_state_dict"])
+                    if scaler.is_enabled() and "scaler_state_dict" in ckpt:
+                        scaler.load_state_dict(ckpt["scaler_state_dict"])
+                    start_epoch = ckpt.get("epoch", 0)
+                    if benchmarks is not None and "benchmarks" in ckpt:
+                        benchmarks = ckpt["benchmarks"]
+                    if average is not None:
+                        average.load_state_dict(ckpt.get("average_state"))
+                    if hasattr(self.schedule, "load_state_dict") and ckpt.get("schedule_state") is not None:
+                        self.schedule.load_state_dict(ckpt["schedule_state"])
+                    if 0 < start_epoch < self.schedule.epoch:
+                        # the batch-size and ghost-batch schedules are set from the epoch number at the
+                        # end of each epoch: put them where the uninterrupted training would be
+                        self.schedule.bs_step(bs, {"hyperparameters": {"epoch": start_epoch}})
+                        if self.model.step is not NotImplemented:
+                            self.model.step(start_epoch)
+                    logging.info(
+                        f"Successfully resumed {self.name} from epoch {start_epoch} "
+                        f"(batch size {bs.dataloader.batch_size})"
+                    )
             except Exception as e:
                 logging.warning(f"Could not load checkpoint from {ckpt_to_load}: {e}. Starting fresh.")
                 start_epoch = 0
@@ -386,6 +403,10 @@ class TrainingStage(BenchmarkStage):
                                 p_batch.update(i + 1, ("batch", "training", "skim"))
                                 continue
                             loss.backward()
+                            if cfg.Training.max_grad_norm > 0:
+                                torch.nn.utils.clip_grad_norm_(
+                                    self.model.parameters(), cfg.Training.max_grad_norm
+                                )
                             opt.step()
                             del loss
                         if i == cg_warmup - 1:
@@ -411,6 +432,10 @@ class TrainingStage(BenchmarkStage):
                             }
                             static_loss = self.model.train(cg_in)
                             static_loss.backward()
+                            if cfg.Training.max_grad_norm > 0:
+                                torch.nn.utils.clip_grad_norm_(
+                                    self.model.parameters(), cfg.Training.max_grad_norm
+                                )
                             opt.step()
                         cg_graph.replay()
                         logging.info(
@@ -439,11 +464,20 @@ class TrainingStage(BenchmarkStage):
                 loss = self.model.train(batch)
                 if scaler.is_enabled() and isinstance(loss, torch.Tensor):
                     scaler.scale(loss).backward()
+                    if cfg.Training.max_grad_norm > 0:
+                        scaler.unscale_(opt)
+                        torch.nn.utils.clip_grad_norm_(
+                            self.model.parameters(), cfg.Training.max_grad_norm
+                        )
                     scaler.step(opt)
                     scaler.update()
                 else:
                     if isinstance(loss, torch.Tensor):
                         loss.backward()
+                        if cfg.Training.max_grad_norm > 0:
+                            torch.nn.utils.clip_grad_norm_(
+                                self.model.parameters(), cfg.Training.max_grad_norm
+                            )
                         opt.step()
                 if average is not None:
                     average.on_step(epoch)
@@ -485,12 +519,23 @@ class TrainingStage(BenchmarkStage):
             )
             Usage.checkpoint(self.name, f"epoch{epoch}", "finish")
 
+            # Fail fast on non-finite weights before overwriting the last good checkpoint
+            state_dict = self.model.nn.state_dict()
+            if self.checkpoint:
+                non_finite = _non_finite_state_dict_keys(state_dict)
+                if non_finite:
+                    raise RuntimeError(
+                        f"{self.name}: non-finite (NaN/Inf) values detected at epoch {epoch} "
+                        f"in state_dict keys: {non_finite[:10]}. "
+                        "Refusing to overwrite the last good checkpoint."
+                    )
+
             # Save intermediate training checkpoint at end of each epoch
             if ckpt_path is not None:
                 try:
                     ckpt_data = {
                         "epoch": epoch,
-                        "model_state_dict": self.model.nn.state_dict(),
+                        "model_state_dict": state_dict,
                         "opt_state_dict": opt.state_dict(),
                         "lr_state_dict": lr.state_dict(),
                         "benchmarks": benchmarks,
