@@ -61,6 +61,9 @@ class Training(GlobalSetting):
     cuda_graph_max_bs: int = 16384
     "enable automatic CUDA Graph capture for training epochs with batch_size <= this threshold (0 disables)"
 
+    max_grad_norm: float = 10.0
+    "global L2 gradient norm clipping threshold before optimizer.step() (<= 0 disables)"
+
     compile: str = ""
     "opt-in torch.compile mode for CoReNet training/evaluation: '' (off), 'default', 'reduce-overhead', 'max-autotune', or 'max-autotune-no-cudagraphs'"
 
