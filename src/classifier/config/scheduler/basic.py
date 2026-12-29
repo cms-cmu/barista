@@ -207,24 +207,30 @@ class ClosureGatedStep(FixedStep):
 class CosineAnnealing(FixedStep):
     """
     Cosine annealing learning rate schedule with multi-step batch size scaling.
+    Supports optional warmup (``warmup_epochs``) and flat plateau (``stable_epochs``)
+    for Warmup-Stable-Decay (WSD) schedules.
     """
 
     eta_min: float = 1e-6
+    stable_epochs: int = 0
 
     def lr_scheduler(self, optimizer, **kwargs):
-        if int(self.warmup_epochs or 0) > 0:
+        w = int(self.warmup_epochs or 0)
+        s = int(self.stable_epochs or 0)
+        if w > 0 or s > 0:
             import math
 
             from torch.optim.lr_scheduler import LambdaLR
 
-            w = int(self.warmup_epochs)
-            T = max(1, int(self.epoch) - w)
+            T = max(1, int(self.epoch) - w - s)
             eta_ratio = float(self.eta_min) / float(self.lr_init) if self.lr_init > 0 else 0.0
 
             def _lr_lambda(step_idx: int) -> float:
                 if step_idx < w:
                     return self._warmup_factor(step_idx)
-                t = min(step_idx - w, T)
+                if step_idx < w + s:
+                    return 1.0
+                t = min(step_idx - w - s, T)
                 return eta_ratio + 0.5 * (1.0 - eta_ratio) * (1.0 + math.cos(math.pi * t / T))
 
             return LambdaLR(optimizer=optimizer, lr_lambda=_lr_lambda, **self.lr_kwargs | kwargs)

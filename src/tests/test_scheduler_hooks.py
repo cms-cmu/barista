@@ -74,6 +74,33 @@ class TestSchedulerHooks(unittest.TestCase):
         self.assertAlmostEqual(lrs[2], 1e-2, places=8)
         self.assertAlmostEqual(lrs[3], 5e-3, places=8)
 
+    def test_cosine_wsd_curve(self):
+        from src.classifier.config.scheduler.basic import CosineAnnealing
+
+        model = nn.Linear(4, 2)
+        sched = CosineAnnealing(
+            epoch=20,
+            lr_init=4e-3,
+            eta_min=1e-5,
+            warmup_epochs=1,
+            warmup_start_factor=0.3,
+            stable_epochs=12,
+        )
+        opt = sched.optimizer(model.parameters())
+        lr = sched.lr_scheduler(opt)
+        lrs = [lr.get_last_lr()[0]]
+        for ep in range(1, 20):
+            lr.step(ep)
+            lrs.append(lr.get_last_lr()[0])
+
+        self.assertAlmostEqual(lrs[0], 4e-3 * 0.3, places=8)
+        for ep in range(1, 14):
+            self.assertAlmostEqual(lrs[ep], 4e-3, places=8)
+        self.assertLess(lrs[14], 4e-3)
+        for ep in range(14, 19):
+            self.assertGreater(lrs[ep], lrs[ep + 1])
+        self.assertGreater(lrs[19], 1e-5)
+
     def test_default_cosine_unchanged(self):
         from src.classifier.config.scheduler.basic import CosineAnnealing
 
