@@ -253,7 +253,7 @@ def audit_schema_and_typos(cfg: dict, issues: list[Issue]) -> None:
         "classifier_inputs", "fvt_closure", "jcm", "jcm_datasets",
         "fvt", "svb", "friends", "combine_flags", "weights", "workflow_file",
         "output_path", "test", "plots", "cutflow", "inputs", "upstream_roasts",
-        "upstream_pre_fvt", "upstream_fvt", "candidates_selection_cfg",
+        "upstream_pre_fvt", "upstream_fvt", "upstream_link_stages", "input_handoff_eos", "candidates_selection_cfg",
         "run_period", "label", "tree", "sample_features", "training_options",
         # Workflow and stage top-level overrides:
         "plot_config", "known_counts", "known_counts_fatal", "known_counts_full",
@@ -834,14 +834,18 @@ def audit_upstream_roasts_consistency(cfg: dict, repo_root: Path, issues: list[I
             up_inputs = {}
         up_aliases = _parse_upstream_aliases(up_inputs.get("upstream_roasts"))
 
-        # upstream_link_stages limits the link to those stages (bkg_syst): with only pre-FvT stages
-        # (A_1 mixed JCM, A_2 split, their inputs/) the upstream's nominal/SvB/classifier inputs are not
-        # used here -- A_3 onwards rerun with this config's -- so compare only what A_1/A_2 read.
+        # upstream_link_stages limits the link to those stages (bkg_syst):
+        # - A_1/A_2/inputs only read mixeddata_all, ttbar_psdata, jcm_hists.
+        # - Adding A_3 also links SvB-scored mixeddata histograms (SvB*/nominal_hists),
+        #   but never reads inputs.classifier_inputs (which is only used by Stage C).
         keys = compare_input_keys
         link_stages = cfg.get("upstream_link_stages")
-        if source_key == "upstream_pre_fvt" and isinstance(link_stages, (list, tuple)) and link_stages \
-                and set(map(str, link_stages)) <= {"A_1", "A_2", "inputs"}:
-            keys = ("mixeddata_all", "ttbar_psdata", "jcm_hists")
+        if source_key == "upstream_pre_fvt" and isinstance(link_stages, (list, tuple)) and link_stages:
+            link_set = set(map(str, link_stages))
+            if link_set <= {"A_1", "A_2", "inputs"}:
+                keys = ("mixeddata_all", "ttbar_psdata", "jcm_hists")
+            elif link_set <= {"A_1", "A_2", "A_3", "inputs"}:
+                keys = tuple(k for k in compare_input_keys if k != "classifier_inputs")
 
         mismatches: list[str] = []
         for k in keys:
