@@ -33,8 +33,17 @@ def print_list_debug_info(process, cut, axis_opts):
 # Config keys that control styling, not histogram indexing
 _STYLE_KEYS = frozenset([
     "process", "scalefactor", "label", "fillcolor", "edgecolor",
-    "histtype", "alpha", "linewidth", "linestyle", "zorder", "year",
+    "histtype", "alpha", "linewidth", "linestyle", "zorder", "year", "var_map",
 ])
+
+
+def _var_for(proc_config: Dict, proc_name: str, var, var_over_ride: Dict):
+    """The histogram to read for one hists/stack entry: its own ``var_map: {plotted: read}``
+    (plot metadata YAML) first, then the call's var_over_ride, else ``var``. var_map lets one
+    plot overlay differently named histograms, e.g. FvT.FvT for the three-tag data and MvD.MvD
+    for the synthetic data in the plot of FvT.FvT."""
+    mapped = (proc_config.get("var_map") or {}).get(var) if isinstance(var, str) else None
+    return mapped if mapped is not None else var_over_ride.get(proc_name, var)
 
 
 def _normalize_year(year: str):
@@ -708,7 +717,7 @@ def load_stack_config(*, cfg: Any, stack_config: Dict, var: str, cut: str, axis_
 
     for _proc_name, _proc_config in stack_config.items():
         proc_config = copy.deepcopy(_proc_config)
-        var_to_plot = var_over_ride.get(_proc_name, var)
+        var_to_plot = _var_for(proc_config, _proc_name, var, var_over_ride)
 
         if debug:
             print(f"stack_process is {_proc_name} var is {var_to_plot}")
@@ -737,10 +746,10 @@ def _handle_stack_sum(*, proc_config: Dict, cfg: Any, var_to_plot: str,
         # uses the `year` argument below. Keyed off proc_config with a default so a stack
         # entry need not carry a dead `year:` just to keep this lookup from raising.
         sum_proc_config["year"] = proc_config.get("year", year)
-        var_to_plot = var_over_ride.get(sum_proc_name, var_to_plot)
+        sum_var = _var_for(sum_proc_config, sum_proc_name, var_to_plot, var_over_ride)
 
         success = add_hist_data(cfg=cfg, config=sum_proc_config,
-                     var=var_to_plot, cut=cut, rebin=rebin, year=year,
+                     var=sum_var, cut=cut, rebin=rebin, year=year,
                      axis_opts=axis_opts, do2d=do2d, debug=debug)
         if success:
             valid_sums[sum_proc_name] = sum_proc_config
@@ -1029,7 +1038,7 @@ def get_plot_dict_from_config(*, cfg: Any, var: str = 'selJets.pt',
             proc_config["name"] = _proc_name
             if tag is not None:
                 proc_config["tag"] = tag
-            var_to_plot = var_over_ride.get(_proc_name, var)
+            var_to_plot = _var_for(proc_config, _proc_name, var, var_over_ride)
 
             success = add_hist_data(cfg=cfg, config=proc_config,
                           var=var_to_plot, cut=cut, rebin=rebin, year=year,

@@ -660,3 +660,36 @@ class TestCompositeRegionAndContours:
 
 
 
+
+
+# ---------------------------------------------------------------------------
+# _var_for : per-entry var_map (plot metadata YAML)
+# ---------------------------------------------------------------------------
+
+from src.plotting.helpers_make_plot_dict import _var_for, _STYLE_KEYS
+
+
+class TestVarFor:
+
+    def test_no_map_returns_var(self):
+        assert _var_for({"process": "data"}, "data", "FvT.FvT", {}) == "FvT.FvT"
+
+    def test_var_map_applies_to_matching_var_only(self):
+        cfg = {"process": "syn", "var_map": {"FvT.FvT": "MvD.MvD"}}
+        assert _var_for(cfg, "syn", "FvT.FvT", {}) == "MvD.MvD"
+        assert _var_for(cfg, "syn", "m4j", {}) == "m4j"
+
+    def test_var_map_wins_over_var_over_ride(self):
+        cfg = {"process": "syn", "var_map": {"FvT.FvT": "MvD.MvD"}}
+        assert _var_for(cfg, "syn", "FvT.FvT", {"syn": "other"}) == "MvD.MvD"
+
+    def test_var_over_ride_still_used_without_map(self):
+        assert _var_for({"process": "syn"}, "syn", "FvT.FvT", {"syn": "other"}) == "other"
+
+    def test_list_var_is_left_to_var_over_ride(self):
+        cfg = {"process": "syn", "var_map": {"FvT.FvT": "MvD.MvD"}}
+        assert _var_for(cfg, "syn", ["FvT.FvT"], {}) == ["FvT.FvT"]
+
+    def test_var_map_is_not_a_hist_axis(self):
+        # non-style keys are used to index the histogram axes
+        assert "var_map" in _STYLE_KEYS
