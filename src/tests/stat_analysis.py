@@ -16,7 +16,8 @@ from src.stat_analysis.helpers import (
     make_poi_maps,
     get_default_othersignals,
     get_grid_split_points,
-    get_likelihood_scan_chunks
+    get_likelihood_scan_chunks,
+    get_likelihood_scan_freeze_groups,
 )
 import submit_wrapper
 
@@ -114,6 +115,21 @@ class TestStatAnalysisHelpers(unittest.TestCase):
             "output/scan/likelihood_scan/datacard_likelihood_scan_chunk_exp_1__ggHH.root",
             "output/scan/likelihood_scan/datacard_likelihood_scan_chunk_exp_2__ggHH.root",
         ])
+
+    def test_get_likelihood_scan_freeze_groups_no_fallback(self):
+        from unittest.mock import patch
+
+        with patch("src.stat_analysis.helpers.get_channel_groups", return_value={"background": ["bkg_var"]}):
+            wc_bkg = SimpleNamespace(path="output/scan", signallabel="ttHbb", fit_type="exp_bkg")
+            wc_sig = SimpleNamespace(path="output/scan", signallabel="ttHbb", fit_type="exp_sig")
+            self.assertEqual(get_likelihood_scan_freeze_groups(wc_bkg), "")
+            self.assertEqual(get_likelihood_scan_freeze_groups(wc_sig), "background")
+
+        with patch("src.stat_analysis.helpers.get_channel_groups", return_value={"signal": ["btag"]}):
+            wc_bkg = SimpleNamespace(path="output/scan", signallabel="ttHbb", fit_type="exp_bkg")
+            wc_sig = SimpleNamespace(path="output/scan", signallabel="ttHbb", fit_type="exp_sig")
+            self.assertEqual(get_likelihood_scan_freeze_groups(wc_bkg), "signal")
+            self.assertEqual(get_likelihood_scan_freeze_groups(wc_sig), "")
 
 
 class TestSubmitWrapper(unittest.TestCase):

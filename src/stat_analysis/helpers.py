@@ -224,8 +224,8 @@ def get_likelihood_scan_fit_types(wildcards, config=None):
 def get_likelihood_scan_freeze_groups(wildcards, config=None):
     """
     Return the nuisance group(s) to freeze for a given scan fit_type.
-    - exp_bkg / obs_bkg: freeze signal systematics -> returns 'signal' (or existing signal groups)
-    - exp_sig / obs_sig: freeze background systematics -> returns 'background' or 'multijet'
+    - exp_bkg / obs_bkg: freeze signal systematics -> returns 'signal' (or existing signal groups), or '' if none exist
+    - exp_sig / obs_sig: freeze background systematics -> returns 'background' or 'multijet', or '' if none exist
     - other fit_types: returns empty string
     """
     ft = getattr(wildcards, "fit_type", "")
@@ -240,7 +240,7 @@ def get_likelihood_scan_freeze_groups(wildcards, config=None):
         matched = [g for g in sig_candidates if g in groups]
         if matched:
             return ",".join(matched)
-        return "signal"
+        return ""
 
     if ft in ["exp_sig", "obs_sig"]:
         # Freeze background systematics to leave only signal systematics (+ stat)
@@ -248,7 +248,7 @@ def get_likelihood_scan_freeze_groups(wildcards, config=None):
             return "background"
         if "multijet" in groups:
             return "multijet"
-        return "background"
+        return ""
 
     return ""
 
