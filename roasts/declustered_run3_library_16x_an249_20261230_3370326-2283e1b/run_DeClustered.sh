@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# roast declustered_run3_library_16x_an249_20261230_3370326-2283e1b step DeClustered -- generated 2026-12-31 00:10:10
+# roast declustered_run3_library_16x_an249_20261230_3370326-2283e1b step DeClustered -- generated 2026-12-31 09:28:39
 # Everything lives in main() so bash parses the whole file before executing: a later
 # regeneration of this script cannot derail a run that is already in progress.
 main() {
@@ -29,19 +29,19 @@ elif [ -s "$HOME/.kube/config" ]; then
     export KUBECONFIG="$HOME/.kube/config"
 fi
 command -v voms-proxy-info >/dev/null && voms-proxy-info --file proxy/x509_proxy --timeleft 2>/dev/null | sed 's/^/=== proxy seconds left: /' | tee -a "$LOG"
-./run_container snakemake -s coffea4bees/workflows/Snakefile_DeClustered.smk all_D1 all_D3 all_D4 all_D6 D5_plots D5_cutflow_page D5_seed_study --configfile roasts/declustered_run3_library_16x_an249_20261230_3370326-2283e1b/config.yml --cores 8 --printshellcmds --config roast_id=declustered_run3_library_16x_an249_20261230_3370326-2283e1b eos_prod=root://cmseos.fnal.gov//store/user/jda102/HH4b_prod web_prod=root://eosuser.cern.ch//eos/user/j/johnda/www/HH4b/prod --unlock || true
+./run_container snakemake -s coffea4bees/workflows/Snakefile_DeClustered.smk D5_svb_bootstrap --configfile roasts/declustered_run3_library_16x_an249_20261230_3370326-2283e1b/config.yml --cores 8 --printshellcmds --config roast_id=declustered_run3_library_16x_an249_20261230_3370326-2283e1b eos_prod=root://cmseos.fnal.gov//store/user/jda102/HH4b_prod web_prod=root://eosuser.cern.ch//eos/user/j/johnda/www/HH4b/prod --unlock || true
 # 1. Capture visual rulegraph before execution
 echo "=== generating rulegraph SVG ===" | tee -a "$LOG"
-./run_container snakemake --rulegraph -s coffea4bees/workflows/Snakefile_DeClustered.smk all_D1 all_D3 all_D4 all_D6 D5_plots D5_cutflow_page D5_seed_study --configfile roasts/declustered_run3_library_16x_an249_20261230_3370326-2283e1b/config.yml --config roast_id=declustered_run3_library_16x_an249_20261230_3370326-2283e1b eos_prod=root://cmseos.fnal.gov//store/user/jda102/HH4b_prod web_prod=root://eosuser.cern.ch//eos/user/j/johnda/www/HH4b/prod 2>/dev/null | sed -n '/^digraph /,$p' | dot -Tsvg > "logs/DeClustered_rulegraph.svg" 2>/dev/null || true
+./run_container snakemake --rulegraph -s coffea4bees/workflows/Snakefile_DeClustered.smk D5_svb_bootstrap --configfile roasts/declustered_run3_library_16x_an249_20261230_3370326-2283e1b/config.yml --config roast_id=declustered_run3_library_16x_an249_20261230_3370326-2283e1b eos_prod=root://cmseos.fnal.gov//store/user/jda102/HH4b_prod web_prod=root://eosuser.cern.ch//eos/user/j/johnda/www/HH4b/prod 2>/dev/null | sed -n '/^digraph /,$p' | dot -Tsvg > "logs/DeClustered_rulegraph.svg" 2>/dev/null || true
 # 2. Run workflow
-./run_container snakemake -s coffea4bees/workflows/Snakefile_DeClustered.smk all_D1 all_D3 all_D4 all_D6 D5_plots D5_cutflow_page D5_seed_study --configfile roasts/declustered_run3_library_16x_an249_20261230_3370326-2283e1b/config.yml --cores 8 --printshellcmds --config roast_id=declustered_run3_library_16x_an249_20261230_3370326-2283e1b eos_prod=root://cmseos.fnal.gov//store/user/jda102/HH4b_prod web_prod=root://eosuser.cern.ch//eos/user/j/johnda/www/HH4b/prod --rerun-incomplete 2>&1 | tee -a "$LOG"
+./run_container snakemake -s coffea4bees/workflows/Snakefile_DeClustered.smk D5_svb_bootstrap --configfile roasts/declustered_run3_library_16x_an249_20261230_3370326-2283e1b/config.yml --cores 8 --printshellcmds --config roast_id=declustered_run3_library_16x_an249_20261230_3370326-2283e1b eos_prod=root://cmseos.fnal.gov//store/user/jda102/HH4b_prod web_prod=root://eosuser.cern.ch//eos/user/j/johnda/www/HH4b/prod --rerun-incomplete 2>&1 | tee -a "$LOG"
 RC=${PIPESTATUS[0]}
 echo "=== roast declustered_run3_library_16x_an249_20261230_3370326-2283e1b step DeClustered exit $RC $(date) ===" | tee -a "$LOG"
 echo "$RC" > "$EXIT"
 if [ "$RC" = "0" ]; then
     # 3. Capture snakemake execution summary on success
     echo "=== generating snakemake execution summary ===" | tee -a "$LOG"
-    ./run_container snakemake --summary -s coffea4bees/workflows/Snakefile_DeClustered.smk all_D1 all_D3 all_D4 all_D6 D5_plots D5_cutflow_page D5_seed_study --configfile roasts/declustered_run3_library_16x_an249_20261230_3370326-2283e1b/config.yml --config roast_id=declustered_run3_library_16x_an249_20261230_3370326-2283e1b eos_prod=root://cmseos.fnal.gov//store/user/jda102/HH4b_prod web_prod=root://eosuser.cern.ch//eos/user/j/johnda/www/HH4b/prod > "logs/DeClustered_summary.txt" 2>/dev/null || true
+    ./run_container snakemake --summary -s coffea4bees/workflows/Snakefile_DeClustered.smk D5_svb_bootstrap --configfile roasts/declustered_run3_library_16x_an249_20261230_3370326-2283e1b/config.yml --config roast_id=declustered_run3_library_16x_an249_20261230_3370326-2283e1b eos_prod=root://cmseos.fnal.gov//store/user/jda102/HH4b_prod web_prod=root://eosuser.cern.ch//eos/user/j/johnda/www/HH4b/prod > "logs/DeClustered_summary.txt" 2>/dev/null || true
 fi
 if [ "$RC" != "0" ]; then
     echo "step DeClustered FAILED (rc=$RC). Shell kept open for inspection; exit to close."

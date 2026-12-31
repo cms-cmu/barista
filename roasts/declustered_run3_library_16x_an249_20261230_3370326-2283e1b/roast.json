@@ -154,6 +154,20 @@
           "ssh": "jda102@cmslpc366.fnal.gov",
           "host": "cmslpc",
           "config_sha256": "4450a161189a"
+        },
+        {
+          "ts": "2026-12-31 09:28:41",
+          "cores": 8,
+          "extra": "",
+          "user_extra": "",
+          "targets": "D5_svb_bootstrap",
+          "dry_run": false,
+          "test": false,
+          "resume": true,
+          "window": "declustered_run3_library_16x_an249_3370326-2283e1b_DeClustered",
+          "ssh": "jda102@cmslpc366.fnal.gov",
+          "host": "cmslpc",
+          "config_sha256": "4450a161189a"
         }
       ]
     }
@@ -168,7 +182,7 @@
   "publish": {
     "eos": "/eos/user/j/johnda/www/HH4b/prod/declustered_run3_library_16x_an249_20261230_3370326-2283e1b",
     "url": "https://johnda.web.cern.ch/johnda/HH4b/prod/declustered_run3_library_16x_an249_20261230_3370326-2283e1b/",
-    "ts": "2026-12-31 07:35:08",
+    "ts": "2026-12-31 09:39:53",
     "ok": true,
     "pages": [
       "logs/DeClustered_rulegraph.svg",
@@ -177,6 +191,8 @@
       "output/declustered_run3_library_16x_an249_20261230_3370326-2283e1b/D5/cutflow_monitoring.html",
       "output/declustered_run3_library_16x_an249_20261230_3370326-2283e1b/D5/plots/index.html",
       "output/declustered_run3_library_16x_an249_20261230_3370326-2283e1b/D5/seed_study/index.html",
+      "output/declustered_run3_library_16x_an249_20261230_3370326-2283e1b/D5/svb_bootstrap/condor_job/out_svb_bootstrap/index.html",
+      "output/declustered_run3_library_16x_an249_20261230_3370326-2283e1b/D5/svb_bootstrap/index.html",
       "output/declustered_run3_library_16x_an249_20261230_3370326-2283e1b/D6/plots_declustered/index.html",
       "output/declustered_run3_library_16x_an249_20261230_3370326-2283e1b/D6/plots_signal/index.html"
     ]
@@ -220,8 +236,20 @@
       "event": "publish",
       "host": "cmslpc",
       "ok": true
+    },
+    {
+      "ts": "2026-12-31 09:28:41",
+      "event": "resume",
+      "step": "DeClustered",
+      "host": "cmslpc"
+    },
+    {
+      "ts": "2026-12-31 09:39:53",
+      "event": "publish",
+      "host": "cmslpc",
+      "ok": true
     }
   ],
-  "notes": "AN-26-249: nominal 22-23 replacement method, 16 seeds, D.1 topology, SvB, 3b x JCM, ISR/FSR, D.6 signal check | MANUAL PATCH 2026-12-30 22:15 EST: runner.chunksize: 20000 added by hand to the generated D4/analysis_config_declustered.yml (SvB on the fly on synthetic events ran 8 GB workers out of memory at the default chunk size); then resumed. The pinned code does not reproduce this setting; validation.runner (coffea4bees an249-plots) does. | MANUAL PATCH 2026-12-31 00:15 EST: D4/analysis_config_declustered.yml chunksize lowered to 5000 (ttbar_PSData_2023_preBPix KilledWorker at 20000). Resumed without D5_svb_bootstrap (condor_submit 'Exec format error', fixed in coffea4bees 88535a98).",
+  "notes": "AN-26-249: nominal 22-23 replacement method, 16 seeds, D.1 topology, SvB, 3b x JCM, ISR/FSR, D.6 signal check | MANUAL PATCH 2026-12-30 22:15 EST: runner.chunksize: 20000 added by hand to the generated D4/analysis_config_declustered.yml (SvB on the fly on synthetic events ran 8 GB workers out of memory at the default chunk size); then resumed. The pinned code does not reproduce this setting; validation.runner (coffea4bees an249-plots) does. | MANUAL PATCH 2026-12-31 00:15 EST: D4/analysis_config_declustered.yml chunksize lowered to 5000 (ttbar_PSData_2023_preBPix KilledWorker at 20000). Resumed without D5_svb_bootstrap (condor_submit 'Exec format error', fixed in coffea4bees 88535a98). | HOTWIRE 2026-12-31: in the cmslpc checkout, D5_svb_bootstrap's condor_submit/condor_wait calls edited to run through sh (as coffea4bees 88535a98), then resumed with --targets D5_svb_bootstrap. | 2026-12-31 08:30 CST: the hotwired D5_svb_bootstrap condor job completed, but condor_wait raced the user log and the rule failed; D5/svb_bootstrap outputs copied by hand from condor_job/out_svb_bootstrap (N_eff pooled 4.95). Race fixed in coffea4bees ce569983.",
   "category": ""
 }
